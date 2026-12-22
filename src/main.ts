@@ -1375,13 +1375,6 @@ function updatePlayer(delta: number): void {
   }
   const speedFactor = 0.22 + Math.min(1, Math.abs(player.speed) / 35) * 0.82;
   const steeringSpeedScale = 1 - Math.min(1, Math.abs(player.speed) / 84) * 0.55;
-  const lookAheadDistance = 10 + Math.min(32, Math.abs(player.speed) * 0.26);
-  const lookAheadT = (nearest.t + lookAheadDistance / courseLength()) % 1;
-  const lookAheadPoint = currentCurve.getPointAt(lookAheadT);
-  const roadHeading = Math.atan2(lookAheadPoint.x - player.root.position.x, lookAheadPoint.z - player.root.position.z);
-  const headingError = Math.atan2(Math.sin(roadHeading - player.yaw), Math.cos(roadHeading - player.yaw));
-  const assistRate = handbrake ? 0.4 : steering === 0 ? 6.2 : 2.6;
-  player.yaw += headingError * Math.min(1, assistRate * delta);
   player.yaw += steering * delta * 1.55 * speedFactor * steeringSpeedScale * (player.speed < -0.3 ? -1 : 1) * (handbrake ? 1.18 : 1);
   if (handbrake && Math.abs(player.speed) > 12 && Math.abs(steering) > 0) {
     player.yaw += steering * delta * 0.35;
