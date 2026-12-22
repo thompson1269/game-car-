@@ -127,6 +127,12 @@ const desiredCameraPosition = new THREE.Vector3();
 const keys = new Set<string>();
 const statusLine = document.querySelector<HTMLDivElement>("#hud-message")!;
 const speedReadout = document.querySelector<HTMLElement>("#hud-speed")!;
+const rpmReadout = document.querySelector<HTMLElement>("#hud-rpm")!;
+const gearReadout = document.querySelector<HTMLElement>("#hud-gear")!;
+const rpmArc = document.querySelector<SVGPathElement>("#hud-rpm-arc")!;
+const rpmNeedle = document.querySelector<SVGLineElement>("#hud-rpm-needle")!;
+const revHud = document.querySelector<HTMLElement>("#rev-hud")!;
+const revShiftLights = Array.from(document.querySelectorAll<HTMLElement>(".rev-shift-light"));
 const timeReadout = document.querySelector<HTMLElement>("#hud-time")!;
 const lapReadout = document.querySelector<HTMLElement>("#hud-lap")!;
 const positionReadout = document.querySelector<HTMLElement>("#hud-position")!;
@@ -156,6 +162,7 @@ let averageFrame = 1 / 60;
 let renderScale = 1;
 let baseRenderScale = 1;
 let performanceCheckElapsed = 0;
+let engineRpm = 900;
 let routeSamples: THREE.Vector3[] = [];
 let currentWorldGround: THREE.Mesh | null = null;
 const natureTreeNames = ["tree_oak_01", "tree_oak_08", "tree_oak_16", "tree_spruce_03", "tree_spruce_35", "tree_spruce_70", "tree_sakura_03", "tree_sakura_09", "tree_sakura_17"];
@@ -1197,6 +1204,9 @@ function startRace(trackId: TrackId): void {
   document.querySelector<HTMLElement>("#hud-track")!.textContent = selectedTrack.shortName;
   lapReadout.textContent = "LAP 1 / " + selectedTrack.laps;
   speedReadout.textContent = "000";
+  rpmReadout.textContent = "900";
+  gearReadout.textContent = "1";
+  engineRpm = 900;
   timeReadout.textContent = "00:00.00";
   progressFill.style.width = "0%";
   pauseScreen.classList.add("hidden");
@@ -1434,6 +1444,7 @@ function updateHud(delta: number): void {
     raceTime += delta;
   }
   speedReadout.textContent = String(Math.round(Math.abs(player.speed) * 3.6)).padStart(3, "0");
+  updateRevHud(delta);
   timeReadout.textContent = formatTime(raceTime);
   lapReadout.textContent = "LAP " + lap + " / " + selectedTrack.laps;
   updatePositionReadout();
@@ -1443,6 +1454,31 @@ function updateHud(delta: number): void {
     const targetIndex = (nextCheckpoint % totalCheckpoints) + 1;
     statusLine.textContent = raceStarted ? "CHECKPOINT " + targetIndex + " / " + totalCheckpoints : statusLine.textContent;
   }
+}
+
+function updateRevHud(delta: number): void {
+  if (!player) return;
+  const gearLimits = [56, 94, 143, 198, 260, 333, 450];
+  const speedKmh = Math.abs(player.speed) * 3.6;
+  const detectedGear = gearLimits.findIndex((limit) => speedKmh <= limit);
+  const gearIndex = detectedGear < 0 ? gearLimits.length - 1 : detectedGear;
+  const gearEnd = gearLimits[gearIndex] ?? gearLimits[gearLimits.length - 1];
+  const gearStart = gearIndex === 0 ? 0 : gearLimits[gearIndex - 1] * 0.72;
+  const gearProgress = THREE.MathUtils.clamp((speedKmh - gearStart) / Math.max(1, gearEnd - gearStart), 0, 1);
+  const throttleHeld = keys.has("KeyW") || keys.has("ArrowUp");
+  const throttleRevs = throttleHeld ? (1 - gearProgress) * 850 : 0;
+  const targetRpm = THREE.MathUtils.clamp(900 + gearProgress * 5900 + throttleRevs, 900, 6800);
+  engineRpm = THREE.MathUtils.damp(engineRpm, targetRpm, throttleHeld ? 11 : 7, delta);
+
+  const rpmRatio = THREE.MathUtils.clamp((engineRpm - 900) / 5900, 0, 1);
+  rpmReadout.textContent = (Math.round(engineRpm / 100) * 100).toLocaleString("en-US");
+  gearReadout.textContent = player.speed < -0.3 ? "R" : String(gearIndex + 1);
+  rpmArc.style.strokeDashoffset = String(191.64 * (1 - rpmRatio));
+  rpmNeedle.style.transform = "rotate(" + (-90 + rpmRatio * 180) + "deg)";
+  revHud.setAttribute("aria-label", Math.round(engineRpm) + " RPM, gear " + gearReadout.textContent);
+  revHud.classList.toggle("near-redline", rpmRatio >= 0.88);
+  const lightsOn = Math.round(rpmRatio * revShiftLights.length);
+  revShiftLights.forEach((light, index) => light.classList.toggle("lit", index < lightsOn));
 }
 
 function setSelectedTrack(id: TrackId): void {

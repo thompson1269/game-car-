@@ -92,7 +92,29 @@
             <div class="progress-track"><span id="progress-fill"></span></div>
             <div id="hud-message" class="hud-message">GET READY</div>
           </div>
-          <div class="speed-block"><strong id="hud-speed">000</strong><span>KM/H</span></div>
+          <div class="speed-cluster">
+            <div id="rev-hud" class="rev-hud" role="img" aria-label="Engine RPM gauge">
+              <div class="rev-header"><span>REV / MIN</span><span>GEAR <b id="hud-gear">1</b></span></div>
+              <svg class="rev-dial" viewBox="0 0 144 80" aria-hidden="true">
+                <defs>
+                  <linearGradient id="rev-gradient" x1="0" x2="1" y1="0" y2="0">
+                    <stop offset="0%" stop-color="#b9f26a" />
+                    <stop offset="72%" stop-color="#f5d66c" />
+                    <stop offset="100%" stop-color="#ff625d" />
+                  </linearGradient>
+                </defs>
+                <path class="rev-track" d="M 11 70 A 61 61 0 0 1 133 70" />
+                <path id="hud-rpm-arc" class="rev-arc" d="M 11 70 A 61 61 0 0 1 133 70" />
+                <line id="hud-rpm-needle" class="rev-needle" x1="72" y1="70" x2="72" y2="27" />
+                <circle class="rev-hub" cx="72" cy="70" r="4" />
+              </svg>
+              <div class="rev-footer">
+                <strong id="hud-rpm">900</strong><span>RPM</span>
+                <div class="rev-shift-lights" aria-hidden="true"><i class="rev-shift-light"></i><i class="rev-shift-light"></i><i class="rev-shift-light"></i><i class="rev-shift-light"></i><i class="rev-shift-light"></i><i class="rev-shift-light"></i></div>
+              </div>
+            </div>
+            <div class="speed-block"><strong id="hud-speed">000</strong><span>KM/H</span></div>
+          </div>
         </div>
       </section>
 
