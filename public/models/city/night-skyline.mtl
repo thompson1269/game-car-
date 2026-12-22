@@ -1,0 +1,10 @@
+newmtl Background_Night_Buildings
+Ka 0.3 0.3 0.3
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 48.0
+illum 2
+map_Kd Diffuse.webp
+map_Ns Roughness.webp
+map_Ke Emmsive.webp
+map_Bump -bm 0.35 Normal.webp

@@ -1,0 +1,11 @@
+{
+  "sourceArchive": "low-poly-night-city-building-skyline.zip",
+  "model": "night-skyline.obj",
+  "generatedTextures": [
+    "Diffuse.webp",
+    "Emmsive.webp",
+    "Roughness.webp",
+    "Normal.webp"
+  ],
+  "preparation": "Nested RAR extracted; source PNG textures resized to 2048px and converted to WebP."
+}

@@ -1,7 +1,7 @@
 import { Color } from "three";
 import { hash, noise, smooth, TILE_SIZE, WORLD_MIN, worldModel, type WorldModel } from "./world";
 
-export type PropKind = "building" | "farmhouse" | "plaza" | "streetTree" | "bridge" | "pine" | "sakura" | "grass" | "lamp" | "field" | "rock" | "torii" | "lighthouse" | "tower";
+export type PropKind = "building" | "cityBlock" | "farmhouse" | "plaza" | "streetTree" | "bridge" | "pine" | "sakura" | "grass" | "lamp" | "field" | "rock" | "torii" | "lighthouse" | "tower";
 export interface Placement {
   kind: PropKind; x: number; y: number; z: number;
   sx: number; sy: number; sz: number; yaw: number; color: number;
@@ -11,7 +11,6 @@ export interface TileData {
   positions: Float32Array; colors: Float32Array; placements: Placement[];
 }
 const palette = [0x537d3c, 0x77994b, 0x81985c, 0x566c45, 0x77806b, 0x93958a, 0xe4ebec, 0xc4b58e, 0x92938d, 0x777b79].map(c => new Color(c));
-const buildings = [0x8e9aa2, 0xb1aaa0, 0x71899a, 0x969697, 0xaaa79c, 0x737e88, 0xa09180];
 const crops = [0x8ea951, 0x719546, 0x9aa955, 0x618d4c, 0x9eaa63];
 
 export function regionName(x: number, z: number): string {
@@ -58,28 +57,20 @@ export function generateTile(tx: number, tz: number, detail: "high" | "low", mod
   const farmhouses = [[-145, 115], [-75, 200], [125, 115], [235, 220], [315, 465], [10, 445], [-155, 560]]
     .filter(([x, z]) => clear(x, z, 12) && model.height(x, z) > 3);
   for (const [x, z] of farmhouses) add("farmhouse", x, z, 10, 5.3, 13, 0xd4c6a9);
-  // City blocks follow the street grid. Each building stays inside its block.
+  // Replace the individual box towers with the supplied Soho city block model.
   const xs = [-590, -500, -410, -320, -235], zs = [180, 270, 360, 450, 540, 610];
   for (let ix = 0; ix < xs.length - 1; ix++) for (let iz = 0; iz < zs.length - 1; iz++) {
+    const cx = (xs[ix] + xs[ix + 1]) / 2, cz = (zs[iz] + zs[iz + 1]) / 2;
     if (ix < 3) {
-      const cx = (xs[ix] + xs[ix + 1]) / 2, cz = (zs[iz] + zs[iz + 1]) / 2;
       add("plaza", cx, cz, xs[ix + 1] - xs[ix] - 15, 0.12, zs[iz + 1] - zs[iz] - 15, 0x9c9f99, 0, 12.02);
       for (const side of [-1, 1]) {
         const x = cx + side * 31;
         if (clear(x, cz, 3)) add("streetTree", x, cz, 0.46, 0.46, 0.46, 0x72965e, hash(ix, iz) * 6, 12.12);
       }
     }
-    for (let bx = 0; bx < 2; bx++) for (let bz = 0; bz < 2; bz++) {
-      const id = ix * 100 + iz * 8 + bx * 2 + bz;
-      const r = (n: number) => hash(id, n, seed + 20);
-      const x = xs[ix] + (xs[ix + 1] - xs[ix]) * (bx ? 0.73 : 0.27);
-      const z = zs[iz] + (zs[iz + 1] - zs[iz]) * (bz ? 0.73 : 0.27);
-      const sx = 12 + r(1) * 9, sz = 12 + r(2) * 9;
-      if (!clear(x, z, Math.hypot(sx, sz) / 2 + 1.5) || r(3) < 0.08) continue;
-      const tower = ix < 2 && iz < 3 && r(4) > 0.57;
-      const height = tower ? 28 + r(5) * 40 : 8 + r(5) * 23;
-      add("building", x, z, sx, height, sz, buildings[Math.floor(r(6) * buildings.length)]);
-    }
+    const blockId = ix * 100 + iz;
+    if (clear(cx, cz, 27) && hash(blockId, 0, seed + 20) > 0.08)
+      add("cityBlock", cx, cz, 23.5, 33, 44.1, 0x9c9f99, hash(blockId, 1, seed + 20) > 0.5 ? Math.PI : 0, 12.02);
   }
   // Irrigated plots, oriented along the valley floor.
   for (let ix = 0; ix < 11; ix++) for (let iz = 0; iz < 10; iz++) {

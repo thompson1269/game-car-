@@ -5,14 +5,14 @@ interface Box { minX: number; maxX: number; minZ: number; maxZ: number }
 export class CollisionGrid {
   private cells = new Map<string, Box[]>();
   add(p: Placement): void {
-    if (!["building", "farmhouse", "tower", "lighthouse", "torii", "bridge"].includes(p.kind)) return;
+    if (!["building", "cityBlock", "farmhouse", "tower", "lighthouse", "torii", "bridge"].includes(p.kind)) return;
     if (p.kind === "torii" || p.kind === "bridge") {
       for (const side of [-1, 1]) {
         const offset = side * (p.kind === "bridge" ? 9 : 8);
         this.insert(p.x + Math.cos(p.yaw) * offset, p.z - Math.sin(p.yaw) * offset, 0.7, 0.7);
       }
     } else {
-      const rectangular = p.kind === "building" || p.kind === "farmhouse";
+      const rectangular = p.kind === "building" || p.kind === "cityBlock" || p.kind === "farmhouse";
       const sx = rectangular ? p.sx / 2 + 0.6 : p.kind === "tower" ? 9 : 4;
       const sz = rectangular ? p.sz / 2 + 0.6 : sx;
       this.insert(p.x, p.z, sx, sz);

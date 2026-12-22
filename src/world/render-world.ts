@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CollisionGrid } from "./collisions";
 import { generateTile, type Placement, type TileData } from "./tiles";
+import { addCityBuildingInstances } from "./city-assets";
 import { clamp, hash, TILE_COUNT, TILE_SIZE, tileAt, WORLD_MIN, worldModel, type RoadSample } from "./world";
 import { roadPoint } from "./navigation";
 
@@ -189,7 +190,8 @@ export class OpenWorldView {
   private shadowsEnabled = true;
   private natureModels = new Set<Shape>();
 
-  constructor(private scene: THREE.Scene, private balanced: boolean, natureAssets?: ReadonlyMap<string, THREE.Mesh>) {
+  constructor(private scene: THREE.Scene, private balanced: boolean, natureAssets?: ReadonlyMap<string, THREE.Mesh>,
+    private cityBuildingModel?: THREE.Object3D) {
     this.shadowsEnabled = balanced;
     const own = <T extends { dispose(): void }>(v: T): T => { this.resources.add(v); return v; };
     const grass = new THREE.BufferGeometry();
@@ -557,6 +559,7 @@ export class OpenWorldView {
       const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
       instances.add(shape, mat, p.x + x * c + z * s, p.y + y, p.z - x * s + z * c, sx, sy, sz, color, p.yaw);
     };
+    const detailedCityBlocks: Placement[] = [];
     for (const p of data.placements) {
       const part = (shape: Shape, mat: string, x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number) =>
         add(shape, mat, p, x, y, z, sx, sy, sz, color);
@@ -579,6 +582,17 @@ export class OpenWorldView {
             for (const s of [-1, 1])
               part("box", "solid", s * (p.sx / 2 - 0.3), p.sy / 2 + 0.45, 0, 0.28, p.sy, p.sz + 0.25, 0xa3aaa6);
           }
+          break;
+        }
+        case "cityBlock": {
+          if (data.detail === "high" && this.cityBuildingModel) {
+            detailedCityBlocks.push(p);
+            break;
+          }
+          const facade = hash(Math.floor(p.x), Math.floor(p.z), 60) > 0.5 ? "facadeConcrete" : "facade";
+          part("box", "solid", 0, 0.24, 0, p.sx + 1, 0.48, p.sz + 1, 0x999a91);
+          part("box", facade, 0, p.sy / 2 + 0.45, 0, p.sx, p.sy, p.sz, p.color);
+          part("box", "metal", 0, p.sy + 0.7, 0, p.sx * 0.88, 0.55, p.sz * 0.9, 0x596267);
           break;
         }
         case "plaza":
@@ -709,6 +723,7 @@ export class OpenWorldView {
       }
     }
     instances.finish(group, this.shapes, this.materials, this.shadowsEnabled, this.balanced);
+    if (this.cityBuildingModel) addCityBuildingInstances(group, this.cityBuildingModel, detailedCityBlocks, this.shadowsEnabled);
     if (fields.indices.length) {
       const g = geometry(fields);
       g.setAttribute("color", new THREE.Float32BufferAttribute(fieldColors, 3));
@@ -721,7 +736,10 @@ export class OpenWorldView {
   private removeTile(group: THREE.Group): void {
     group.removeFromParent();
     group.traverse(o => {
-      if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (o instanceof THREE.InstancedMesh) {
+        o.dispose();
+        if (o.userData.cityAssetGeometry) o.geometry.dispose();
+      }
       else if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
   }

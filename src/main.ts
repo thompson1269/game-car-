@@ -5,6 +5,7 @@ import { EngineAudio } from "./engine-audio";
 import { MusicPlayer } from "./music-player";
 import { cars, isCarId, opponentRoster, type CarId } from "./cars";
 import { OpenWorldView } from "./world/render-world";
+import { addCityBuildingInstances, addNightCitySetPieces, loadCityBuildingModel, loadNightCityAssets, type NightCityAsset } from "./world/city-assets";
 import { MapDisplay } from "./world/map-display";
 import { roadPoint } from "./world/navigation";
 import { worldModel } from "./world/world";
@@ -222,6 +223,11 @@ let traffic: TrafficSystem | null = null;
 let menuWorldPreview = false;
 let previewVehicle: THREE.Group | null = null;
 let natureReady = false;
+let cityBuildingModel: THREE.Group | null = null;
+let cityBuildingLoad: Promise<THREE.Group> | null = null;
+let activeNightCityAssets: NightCityAsset[] | null = null;
+let raceStarting = false;
+let roamStarting = false;
 const previewFocus = new THREE.Vector3(-555, 13, 360);
 let mapDisplay: MapDisplay | null = null;
 let roamState: RoamState | null = null;
@@ -541,53 +547,70 @@ function makeFacadeTexture(): THREE.CanvasTexture {
 
 function addCityEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3): void {
   const random = seededRandom(2046);
-  const facade = makeFacadeTexture();
-  const windows = createWindowEmissionTexture();
-  facade.wrapS = THREE.RepeatWrapping;
-  facade.wrapT = THREE.RepeatWrapping;
-  facade.repeat.set(1, 1.5);
-  windows.wrapS = THREE.RepeatWrapping;
-  windows.wrapT = THREE.RepeatWrapping;
-  windows.repeat.set(1, 1.5);
-  const buildingMaterial = new THREE.MeshStandardMaterial({
-    map: facade,
-    emissiveMap: windows,
-    emissive: 0xffffff,
-    emissiveIntensity: 0.95,
-    roughness: 0.93,
-    metalness: 0.02,
-  });
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  const count = 88;
-  const buildings = new THREE.InstancedMesh(box, buildingMaterial, count);
-  const colors = [0x849093, 0x686e70, 0x9a9285, 0x7e8583, 0x56666a];
   const samples = curve.getSpacedPoints(42);
-  let built = 0;
-  for (let index = 0; index < samples.length && built < count; index += 1) {
-    const point = samples[index];
-    const tangent = curve.getTangentAt(index / (samples.length - 1)).normalize();
-    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
-    for (const sign of [-1, 1]) {
-      if (built >= count) break;
-      const laneOffset = 42 + random() * 36;
-      const position = point.clone().addScaledVector(side, sign * laneOffset);
-      const height = 12 + random() * 48;
-      const width = 13 + random() * 17;
-      const depth = 12 + random() * 20;
-      reusableObject.position.set(position.x, height / 2 - 0.4, position.z);
-      reusableObject.rotation.set(0, Math.atan2(tangent.x, tangent.z) + (random() - 0.5) * 0.26, 0);
-      reusableObject.scale.set(width, height, depth);
-      reusableObject.updateMatrix();
-      buildings.setMatrixAt(built, reusableObject.matrix);
-      buildings.setColorAt(built, new THREE.Color(colors[Math.floor(random() * colors.length)]));
-      built += 1;
+  if (cityBuildingModel) {
+    const placements: import("./world/tiles").Placement[] = [];
+    const blockSamples = curve.getSpacedPoints(16);
+    for (let index = 0; index < blockSamples.length - 1; index++) {
+      const point = blockSamples[index];
+      const tangent = curve.getTangentAt(index / (blockSamples.length - 1)).normalize();
+      const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+      for (const sign of [-1, 1]) {
+        const position = point.clone().addScaledVector(side, sign * (trackDefinitions.city.roadWidth / 2 + 14));
+        placements.push({
+          kind: "cityBlock", x: position.x, y: 0.02, z: position.z,
+          sx: 23.5, sy: 33, sz: 44.1,
+          yaw: Math.atan2(tangent.x, tangent.z), color: 0xffffff,
+        });
+      }
     }
+    addCityBuildingInstances(group, cityBuildingModel, placements, getGraphics().shadows);
+  } else {
+    const facade = makeFacadeTexture();
+    const windows = createWindowEmissionTexture();
+    facade.wrapS = facade.wrapT = THREE.RepeatWrapping;
+    facade.repeat.set(1, 1.5);
+    windows.wrapS = windows.wrapT = THREE.RepeatWrapping;
+    windows.repeat.set(1, 1.5);
+    const buildingMaterial = new THREE.MeshStandardMaterial({
+      map: facade,
+      emissiveMap: windows,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.95,
+      roughness: 0.93,
+      metalness: 0.02,
+    });
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const count = 88;
+    const buildings = new THREE.InstancedMesh(box, buildingMaterial, count);
+    const colors = [0x849093, 0x686e70, 0x9a9285, 0x7e8583, 0x56666a];
+    let built = 0;
+    for (let index = 0; index < samples.length && built < count; index += 1) {
+      const point = samples[index];
+      const tangent = curve.getTangentAt(index / (samples.length - 1)).normalize();
+      const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+      for (const sign of [-1, 1]) {
+        if (built >= count) break;
+        const laneOffset = 42 + random() * 36;
+        const position = point.clone().addScaledVector(side, sign * laneOffset);
+        const height = 12 + random() * 48;
+        const width = 13 + random() * 17;
+        const depth = 12 + random() * 20;
+        reusableObject.position.set(position.x, height / 2 - 0.4, position.z);
+        reusableObject.rotation.set(0, Math.atan2(tangent.x, tangent.z) + (random() - 0.5) * 0.26, 0);
+        reusableObject.scale.set(width, height, depth);
+        reusableObject.updateMatrix();
+        buildings.setMatrixAt(built, reusableObject.matrix);
+        buildings.setColorAt(built, new THREE.Color(colors[Math.floor(random() * colors.length)]));
+        built += 1;
+      }
+    }
+    buildings.count = built;
+    buildings.instanceMatrix.needsUpdate = true;
+    buildings.castShadow = true;
+    buildings.receiveShadow = true;
+    group.add(buildings);
   }
-  buildings.count = built;
-  buildings.instanceMatrix.needsUpdate = true;
-  buildings.castShadow = true;
-  buildings.receiveShadow = true;
-  group.add(buildings);
 
   const poleGeometry = new THREE.CylinderGeometry(0.07, 0.12, 7, 6);
   const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x33403f, metalness: 0.6, roughness: 0.45 });
@@ -760,9 +783,9 @@ function addNatureScatter(group: THREE.Group, curve: THREE.CatmullRomCurve3, kin
   const placements: NaturePlacement[] = [];
 
   const isMoonrise = selectedTrack.id === "moonrise";
-  const treeCount = kind === "city" ? 58 : isMoonrise ? 320 : 156;
-  const grassCount = kind === "city" ? 1500 : isMoonrise ? 4800 : 2600;
-  const shrubCount = kind === "city" ? 36 : isMoonrise ? 125 : 54;
+  const treeCount = kind === "city" ? 40 : isMoonrise ? 320 : 156;
+  const grassCount = kind === "city" ? 220 : isMoonrise ? 4800 : 2600;
+  const shrubCount = kind === "city" ? 24 : isMoonrise ? 125 : 54;
   const clearance = selectedTrack.roadWidth / 2 + 1.8;
 
   const placeFamily = (count: number, names: string[], offsetMin: number, offsetMax: number, scaleMin: number, scaleMax: number) => {
@@ -798,8 +821,8 @@ function addNatureScatter(group: THREE.Group, curve: THREE.CatmullRomCurve3, kin
     placeFamily(treeCount, natureTreeNames, 39, 151, 0.7, 1.26);
   }
 
-  placeFamily(grassCount, natureGrassNames, kind === "city" ? 10.5 : isMoonrise ? 8.5 : 9, kind === "city" ? 30 : isMoonrise ? 85 : 58, 0.74, 1.5);
-  placeFamily(shrubCount, natureShrubNames, kind === "city" ? 14 : isMoonrise ? 12 : 16, kind === "city" ? 35 : isMoonrise ? 68 : 48, 0.72, 1.25);
+  placeFamily(grassCount, natureGrassNames, kind === "city" ? 10.5 : isMoonrise ? 8.5 : 9, kind === "city" ? 16 : isMoonrise ? 85 : 58, 0.74, 1.5);
+  placeFamily(shrubCount, natureShrubNames, kind === "city" ? 14 : isMoonrise ? 12 : 16, kind === "city" ? 22 : isMoonrise ? 68 : 48, 0.72, 1.25);
 
   activeNatureRoot = new THREE.Group();
   activeNatureRoot.name = kind + "-nature-pack-scatter";
@@ -1038,7 +1061,50 @@ function removeWorldLights(): void {
   }
 }
 
-function clearWorld(): void {
+function disposeSceneAssets(roots: Iterable<THREE.Object3D>): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+  for (const root of roots) root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh || object instanceof THREE.InstancedMesh)) return;
+    geometries.add(object.geometry);
+    const list = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of list) {
+      materials.add(material);
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) textures.add(value);
+    }
+  });
+  for (const geometry of geometries) geometry.dispose();
+  for (const texture of textures) texture.dispose();
+  for (const material of materials) material.dispose();
+}
+
+function disposeNightCityAssets(): void {
+  if (!activeNightCityAssets) return;
+  disposeSceneAssets(activeNightCityAssets.map(asset => asset.root));
+  activeNightCityAssets = null;
+}
+
+function disposeCityBuildingModel(): void {
+  if (!cityBuildingModel) return;
+  disposeSceneAssets([cityBuildingModel]);
+  cityBuildingModel = null;
+}
+
+function ensureCityBuildingModel(): Promise<THREE.Group> {
+  if (cityBuildingModel) return Promise.resolve(cityBuildingModel);
+  if (!cityBuildingLoad) {
+    cityBuildingLoad = loadCityBuildingModel(renderer)
+      .then((model) => {
+        cityBuildingModel = model;
+        return model;
+      })
+      .finally(() => { cityBuildingLoad = null; });
+  }
+  return cityBuildingLoad;
+}
+
+function clearWorld(keepNightCityAssets = false, keepCityBuildingModel = false): void {
   if (previewVehicle) { releaseCarPaint(previewVehicle); previewVehicle.removeFromParent(); previewVehicle = null; }
   menuWorldPreview = false;
   traffic?.dispose();
@@ -1049,7 +1115,9 @@ function clearWorld(): void {
   activeNaturePlacements = [];
   world.traverse((object) => {
     if (!(object instanceof THREE.Mesh || object instanceof THREE.InstancedMesh)) return;
+    if (object.userData.sharedCityAsset) return;
     if (object.geometry) object.geometry.dispose();
+    if (object.userData.sharedCityMaterial) return;
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of materials) {
       if (material.map) material.map.dispose();
@@ -1057,12 +1125,14 @@ function clearWorld(): void {
     }
   });
   for (const child of [...world.children]) world.remove(child);
+  if (!keepNightCityAssets) disposeNightCityAssets();
+  if (!keepCityBuildingModel) disposeCityBuildingModel();
   currentWorldGround = null;
   removeWorldLights();
 }
 
 function buildWorld(track: TrackDefinition): void {
-  clearWorld();
+  clearWorld(track.kind === "city", track.kind === "city");
   selectedTrack = track;
   currentCurve = createTrackCurve(track);
   routeSamples = currentCurve.getSpacedPoints(128);
@@ -1428,14 +1498,22 @@ function refreshPreviewCar(): void {
   previewFocus.set(p.x, p.y + 1, p.z);
 }
 
-function buildMenuWorld(): void {
-  if (menuWorldPreview || !carsReady) return;
+async function buildMenuWorld(): Promise<void> {
+  if (menuWorldPreview || !carsReady || raceStarting || roamStarting) return;
+  if (!cityBuildingModel) {
+    try {
+      await ensureCityBuildingModel();
+    } catch (error) {
+      console.warn("The supplied city block model failed to load for the preview; using procedural buildings.", error);
+    }
+  }
+  if (menuWorldPreview || !carsReady || raceStarting || roamStarting) return;
   clearWorld();
   countryEnvironmentMap ??= createEnvironmentMap("country");
   scene.environment = countryEnvironmentMap;
   scene.environmentIntensity = 1.05 * getGraphics().ambient;
   renderer.toneMappingExposure = 1.12;
-  openWorldView = new OpenWorldView(scene, quality === "balanced", natureAssetMeshes);
+  openWorldView = new OpenWorldView(scene, quality === "balanced", natureAssetMeshes, cityBuildingModel ?? undefined);
   openWorldView.setLighting(getGraphics().ambient, getGraphics().shadows);
   mapDisplay ??= new MapDisplay();
   menuWorldPreview = true;
@@ -1444,7 +1522,31 @@ function buildMenuWorld(): void {
   camera.far = 2200; camera.updateProjectionMatrix();
 }
 
-function startRace(trackId: TrackId): void {
+async function startRace(trackId: TrackId): Promise<void> {
+  if (raceStarting) return;
+  raceStarting = true;
+  startButton.disabled = true;
+  const startLabel = startButton.querySelector("span");
+  try {
+    if (trackId === "city" && !cityBuildingModel) {
+      if (startLabel) startLabel.textContent = "LOADING CITY";
+      showToast("LOADING CITY BLOCKS");
+      try {
+        await ensureCityBuildingModel();
+      } catch (error) {
+        console.warn("The supplied city block model failed to load; using the procedural city fallback.", error);
+      }
+    }
+    if (trackId === "city" && !activeNightCityAssets) {
+      if (startLabel) startLabel.textContent = "LOADING CITY";
+      showToast("LOADING CITY SCENERY");
+      try {
+        activeNightCityAssets = await loadNightCityAssets(renderer);
+      } catch (error) {
+        console.warn("Night District scene assets failed to load; using the city block fallback.", error);
+        activeNightCityAssets = [];
+      }
+    }
   freeRoam = false;
   roamState = previousRoamState = null;
   simulationAccumulator = 0;
@@ -1461,6 +1563,7 @@ function startRace(trackId: TrackId): void {
   selectedTrack = trackDefinitions[trackId];
   clearVehicles();
   buildWorld(selectedTrack);
+  if (trackId === "city" && activeNightCityAssets) addNightCitySetPieces(world, currentCurve, activeNightCityAssets);
   const playerPoint = currentCurve.getPointAt(0.018);
   const playerTangent = currentCurve.getTangentAt(0.018).normalize();
   const playerYaw = Math.atan2(playerTangent.x, playerTangent.z);
@@ -1502,12 +1605,37 @@ function startRace(trackId: TrackId): void {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   keys.clear();
   showToast(fallbackModel && selectedCar === "gr-gt" ? "GR GT FALLBACK MODEL ACTIVE" : cars[selectedCar].name.toUpperCase() + " READY");
+  } catch (error) {
+    console.error("Race setup failed.", error);
+    showToast("SCENE SETUP FAILED");
+  } finally {
+    raceStarting = false;
+    startButton.disabled = false;
+    if (startLabel) startLabel.textContent = "START RACE";
+  }
 }
 
-function startFreeRoam(): void {
-  if (!carsReady) return;
+async function startFreeRoam(): Promise<void> {
+  if (!carsReady || roamStarting) return;
+  roamStarting = true;
+  roamButton.disabled = true;
+  try {
+    if (!cityBuildingModel) {
+      showToast("LOADING CITY BLOCKS");
+      await ensureCityBuildingModel();
+    }
+  } catch (error) {
+    console.warn("The supplied city block model failed to load; using the procedural city fallback.", error);
+  } finally {
+    roamStarting = false;
+    roamButton.disabled = false;
+  }
   clearVehicles();
-  if (!menuWorldPreview) clearWorld();
+  if (!menuWorldPreview) clearWorld(false, true);
+  else {
+    openWorldView?.dispose();
+    openWorldView = null;
+  }
   if (previewVehicle) { releaseCarPaint(previewVehicle); previewVehicle.removeFromParent(); previewVehicle = null; }
   menuWorldPreview = false;
   freeRoam = true;
@@ -1523,7 +1651,7 @@ function startFreeRoam(): void {
   scene.environment = countryEnvironmentMap;
   scene.environmentIntensity = 1.05 * getGraphics().ambient;
   renderer.toneMappingExposure = 1.12;
-  openWorldView ??= new OpenWorldView(scene, quality === "balanced", natureAssetMeshes);
+  openWorldView = new OpenWorldView(scene, quality === "balanced", natureAssetMeshes, cityBuildingModel ?? undefined);
   openWorldView.setLighting(getGraphics().ambient, getGraphics().shadows);
   const weather = document.querySelector<HTMLSelectElement>("#weather-select")!.value;
   if (weather === "auto" || weather === "clear" || weather === "rain" || weather === "snow") openWorldView.setWeather(weather);

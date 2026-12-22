@@ -78,6 +78,11 @@ function Menu({ openGraphics }: { openGraphics: () => void }) {
           {" · "}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></span>
         <span><a href="https://sketchfab.com/3d-models/honda-civic-81317a396a1947d48fa17d1c1cb20108" target="_blank" rel="noopener">HONDA CIVIC BY ITSDIYOR</a>
           {" · "}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></span>
+        <span>SOHO CITY BLOCK + NIGHT SKYLINE <i>·</i> SUPPLIED PACKS</span>
+        <span><a href="https://sketchfab.com/3d-models/road-1c5c2dc9995c437882eb7da6d25156ba" target="_blank" rel="noopener">ROAD BY MAMONT NIKITA</a>
+          {" · "}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>{" · "}
+          <a href="https://sketchfab.com/3d-models/tokyo-scene-gameready-69f46107fc754935b12042625d80f43e" target="_blank" rel="noopener">TOKYO BY ABHAYEXE</a></span>
+        <span><a href="https://sketchfab.com/3d-models/japanese-street-at-night-fb1bdcd71a5544d699379d2d13dd1171" target="_blank" rel="noopener">JAPANESE STREET BY AFX / CGMOTION</a></span>
       </span>
     </footer>
   </main>;

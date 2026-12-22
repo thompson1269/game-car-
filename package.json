@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/cars.test.mjs tests/world.test.mjs",
     "validate:world": "node scripts/validate-world.mjs",
+    "prepare:city": "node scripts/prepare-city-assets.mjs",
     "editor": "vite --host 127.0.0.1 --open /tools/road-editor/",
     "preview": "vite preview --host 0.0.0.0"
   },
