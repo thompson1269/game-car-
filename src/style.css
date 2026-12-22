@@ -120,7 +120,7 @@ button { color: inherit; }
 }
 .quality-picker select option { color: #f2f4ec; background: #101814; }
 .menu-footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(238,240,231,.17); padding-top: 15px; }
-.controls-hint { gap: 5px; color: rgba(238,240,231,.55); font: 8px var(--mono); letter-spacing: .08em; }
+.controls-hint { flex-wrap: wrap; gap: 5px; color: rgba(238,240,231,.55); font: 8px var(--mono); letter-spacing: .08em; }
 .keycap { min-width: 17px; height: 17px; display: grid; place-items: center; border: 1px solid rgba(238,240,231,.26); color: rgba(238,240,231,.88); font: 9px var(--mono); }
 .keycap.wide { width: 41px; font-size: 7px; }
 .controls-hint > span:not(.keycap):not(.hint-divider) { margin: 0 5px 0 1px; }

@@ -1361,7 +1361,6 @@ function nearestPoint(position: THREE.Vector3): { distance: number; t: number; p
 
 function resetPlayer(): void {
   if (!player) return;
-  drivetrain.reset();
   const nearest = nearestPoint(player.root.position);
   const tangent = currentCurve.getTangentAt(nearest.t).normalize();
   player.root.position.copy(nearest.point);
@@ -1383,9 +1382,25 @@ function updatePlayer(delta: number): void {
   const steering = (steerLeft ? 1 : 0) - (steerRight ? 1 : 0);
   const nearest = nearestPoint(player.root.position);
   const onRoad = nearest.distance <= selectedTrack.roadWidth / 2 + 1.25;
-  const topSpeed = handbrake ? 40 : (onRoad ? 125 : 78);
-  if (throttle) player.speed = Math.min(topSpeed, player.speed + delta * (handbrake ? 18 : 52));
-  else player.speed *= Math.pow(onRoad ? 0.9992 : 0.997, delta * 60);
+  const roadTopSpeed = handbrake ? 40 : (onRoad ? 125 : 78);
+  const topSpeed = Math.min(roadTopSpeed, drivetrain.maxForwardSpeed);
+  if (throttle) {
+    if (player.speed < topSpeed) {
+      const power = handbrake ? 18 : 52 * drivetrain.accelerationScale(player.speed);
+      player.speed = Math.min(topSpeed, player.speed + delta * power);
+    } else if (player.speed > topSpeed) {
+      const engineBraking = player.speed > drivetrain.maxForwardSpeed
+        ? 18 + Math.min(32, (player.speed - drivetrain.maxForwardSpeed) * 0.8)
+        : 30;
+      player.speed = Math.max(topSpeed, player.speed - delta * engineBraking);
+    }
+  } else {
+    player.speed *= Math.pow(onRoad ? 0.9992 : 0.997, delta * 60);
+    if (player.speed > drivetrain.maxForwardSpeed) {
+      const engineBraking = 18 + Math.min(32, (player.speed - drivetrain.maxForwardSpeed) * 0.8);
+      player.speed = Math.max(drivetrain.maxForwardSpeed, player.speed - delta * engineBraking);
+    }
+  }
   if (brake) {
     if (player.speed > 0.5) player.speed = Math.max(0, player.speed - delta * (handbrake ? 33 : 30));
     else player.speed = Math.max(-12, player.speed - delta * 10);
@@ -1551,7 +1566,7 @@ function renderFrame(): void {
         updatePlayer(step);
         if (currentState !== "race") break;
         const throttleHeld = (keys.has("KeyW") || keys.has("ArrowUp")) && !keys.has("KeyS") && !keys.has("ArrowDown");
-        if (drivetrain.update(player.speed, throttleHeld, step)) engineAudio.downshift();
+        drivetrain.update(player.speed, throttleHeld, step);
         updateOpponents(step);
         remaining -= step;
       }
@@ -1604,6 +1619,14 @@ pauseQualitySelect.addEventListener("change", () => setQuality(pauseQualitySelec
 window.addEventListener("resize", handleResize);
 window.addEventListener("keydown", (event) => {
   if (event.code === "Space" && event.target instanceof HTMLElement && event.target.closest("button, select")) return;
+  if (currentState === "race" && raceStarted && (event.code === "KeyQ" || event.code === "KeyE")) {
+    event.preventDefault();
+    if (!event.repeat) {
+      if (event.code === "KeyQ") drivetrain.shiftUp();
+      else if (drivetrain.shiftDown()) engineAudio.downshift();
+    }
+    return;
+  }
   if (currentState === "race" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code)) event.preventDefault();
   if (event.code === "Escape") {
     if (currentState === "race") pauseRace();
