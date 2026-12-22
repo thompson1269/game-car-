@@ -7,6 +7,9 @@ type TrackId = "city" | "backroads";
 type ScreenState = "menu" | "race" | "paused" | "finish";
 type Quality = "balanced" | "performance";
 
+// Slow travel through the world while keeping the dashboard and steering responsive.
+const RACE_TRAVEL_SCALE = 0.65;
+
 interface TrackDefinition {
   id: TrackId;
   name: string;
@@ -1412,8 +1415,9 @@ function updatePlayer(delta: number): void {
   if (handbrake && Math.abs(player.speed) > 12 && Math.abs(steering) > 0) {
     player.yaw += steering * delta * 0.35 * travelDirection;
   }
-  player.root.position.x += Math.sin(player.yaw) * player.speed * delta;
-  player.root.position.z += Math.cos(player.yaw) * player.speed * delta;
+  const travel = player.speed * delta * RACE_TRAVEL_SCALE;
+  player.root.position.x += Math.sin(player.yaw) * travel;
+  player.root.position.z += Math.cos(player.yaw) * travel;
   player.root.position.y = 0.045 + Math.sin(raceTime * 17) * Math.min(0.035, Math.abs(player.speed) * 0.0008);
   player.root.rotation.y = player.yaw;
   player.visual.rotation.z = THREE.MathUtils.damp(player.visual.rotation.z, steering * Math.min(0.075, Math.abs(player.speed) * 0.0025), 8, delta);
@@ -1453,7 +1457,7 @@ function updateOpponents(delta: number): void {
   opponents.forEach((opponent, index) => {
     const variation = 0.9 + Math.sin(raceTime * 0.32 + index * 2.1) * 0.045;
     const baseSpeed = trackLength * (0.0345 + index * 0.00065) * variation;
-    opponent.progress += (baseSpeed / trackLength) * delta;
+    opponent.progress += (baseSpeed / trackLength) * delta * RACE_TRAVEL_SCALE;
     const progress = ((opponent.progress % 1) + 1) % 1;
     const point = currentCurve.getPointAt(progress);
     const tangent = currentCurve.getTangentAt(progress).normalize();
