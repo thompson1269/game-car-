@@ -1,0 +1,1176 @@
+{
+  "version": 1,
+  "seed": 621904,
+  "tileSize": 256,
+  "origin": [
+    -640,
+    -640
+  ],
+  "tilesPerAxis": 5,
+  "roads": {
+    "nodes": [
+      {
+        "id": "A",
+        "position": [
+          -380,
+          12,
+          180
+        ]
+      },
+      {
+        "id": "B",
+        "position": [
+          -210,
+          15,
+          20
+        ]
+      },
+      {
+        "id": "C",
+        "position": [
+          30,
+          18,
+          -30
+        ]
+      },
+      {
+        "id": "D",
+        "position": [
+          395,
+          7,
+          90
+        ]
+      },
+      {
+        "id": "E",
+        "position": [
+          330,
+          18,
+          -250
+        ]
+      },
+      {
+        "id": "F",
+        "position": [
+          0,
+          55,
+          -430
+        ]
+      },
+      {
+        "id": "G",
+        "position": [
+          -320,
+          33,
+          -350
+        ]
+      },
+      {
+        "id": "H",
+        "position": [
+          -170,
+          13,
+          310
+        ]
+      },
+      {
+        "id": "I",
+        "position": [
+          35,
+          14,
+          290
+        ]
+      },
+      {
+        "id": "J",
+        "position": [
+          260,
+          11,
+          330
+        ]
+      },
+      {
+        "id": "K",
+        "position": [
+          410,
+          8,
+          400
+        ]
+      },
+      {
+        "id": "L",
+        "position": [
+          220,
+          12,
+          540
+        ]
+      },
+      {
+        "id": "M",
+        "position": [
+          -25,
+          13,
+          570
+        ]
+      },
+      {
+        "id": "N",
+        "position": [
+          -200,
+          12,
+          500
+        ]
+      },
+      {
+        "id": "P",
+        "position": [
+          -260,
+          43,
+          -500
+        ]
+      },
+      {
+        "id": "Q",
+        "position": [
+          -55,
+          67,
+          -545
+        ]
+      },
+      {
+        "id": "R",
+        "position": [
+          225,
+          39,
+          -470
+        ]
+      },
+      {
+        "id": "S",
+        "position": [
+          380,
+          23,
+          -390
+        ]
+      },
+      {
+        "id": "T",
+        "position": [
+          452,
+          7,
+          -135
+        ]
+      },
+      {
+        "id": "S0_0",
+        "position": [
+          -590,
+          12,
+          180
+        ]
+      },
+      {
+        "id": "S1_0",
+        "position": [
+          -500,
+          12,
+          180
+        ]
+      },
+      {
+        "id": "S2_0",
+        "position": [
+          -410,
+          12,
+          180
+        ]
+      },
+      {
+        "id": "S3_0",
+        "position": [
+          -320,
+          12,
+          180
+        ]
+      },
+      {
+        "id": "S0_1",
+        "position": [
+          -590,
+          12,
+          270
+        ]
+      },
+      {
+        "id": "S1_1",
+        "position": [
+          -500,
+          12,
+          270
+        ]
+      },
+      {
+        "id": "S2_1",
+        "position": [
+          -410,
+          12,
+          270
+        ]
+      },
+      {
+        "id": "S3_1",
+        "position": [
+          -320,
+          12,
+          270
+        ]
+      },
+      {
+        "id": "S0_2",
+        "position": [
+          -590,
+          12,
+          360
+        ]
+      },
+      {
+        "id": "S1_2",
+        "position": [
+          -500,
+          12,
+          360
+        ]
+      },
+      {
+        "id": "S2_2",
+        "position": [
+          -410,
+          12,
+          360
+        ]
+      },
+      {
+        "id": "S3_2",
+        "position": [
+          -320,
+          12,
+          360
+        ]
+      },
+      {
+        "id": "S0_3",
+        "position": [
+          -590,
+          12,
+          450
+        ]
+      },
+      {
+        "id": "S1_3",
+        "position": [
+          -500,
+          12,
+          450
+        ]
+      },
+      {
+        "id": "S2_3",
+        "position": [
+          -410,
+          12,
+          450
+        ]
+      },
+      {
+        "id": "S3_3",
+        "position": [
+          -320,
+          12,
+          450
+        ]
+      },
+      {
+        "id": "S0_4",
+        "position": [
+          -590,
+          12,
+          540
+        ]
+      },
+      {
+        "id": "S1_4",
+        "position": [
+          -500,
+          12,
+          540
+        ]
+      },
+      {
+        "id": "S2_4",
+        "position": [
+          -410,
+          12,
+          540
+        ]
+      },
+      {
+        "id": "S3_4",
+        "position": [
+          -320,
+          12,
+          540
+        ]
+      },
+      {
+        "id": "S0_5",
+        "position": [
+          -590,
+          12,
+          610
+        ]
+      },
+      {
+        "id": "S1_5",
+        "position": [
+          -500,
+          12,
+          610
+        ]
+      },
+      {
+        "id": "S2_5",
+        "position": [
+          -410,
+          12,
+          610
+        ]
+      },
+      {
+        "id": "S3_5",
+        "position": [
+          -320,
+          12,
+          610
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "A-B",
+        "from": "A",
+        "to": "B",
+        "roadClass": "city",
+        "points": [
+          [
+            -315,
+            13,
+            112
+          ]
+        ],
+        "width": 16,
+        "lanes": 4
+      },
+      {
+        "id": "B-C",
+        "from": "B",
+        "to": "C",
+        "roadClass": "country",
+        "points": [
+          [
+            -90,
+            16,
+            -8
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "C-D",
+        "from": "C",
+        "to": "D",
+        "roadClass": "country",
+        "points": [
+          [
+            210,
+            12,
+            5
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "D-E",
+        "from": "D",
+        "to": "E",
+        "roadClass": "coast",
+        "points": [
+          [
+            405,
+            12,
+            -70
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "E-F",
+        "from": "E",
+        "to": "F",
+        "roadClass": "mountain",
+        "points": [
+          [
+            175,
+            36,
+            -365
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "F-G",
+        "from": "F",
+        "to": "G",
+        "roadClass": "mountain",
+        "points": [
+          [
+            -160,
+            44,
+            -440
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "G-A",
+        "from": "G",
+        "to": "A",
+        "roadClass": "country",
+        "points": [
+          [
+            -425,
+            22,
+            -90
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "B-G",
+        "from": "B",
+        "to": "G",
+        "roadClass": "mountain",
+        "points": [
+          [
+            -282,
+            24,
+            -180
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "C-E",
+        "from": "C",
+        "to": "E",
+        "roadClass": "country",
+        "points": [
+          [
+            180,
+            18,
+            -155
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_0-S1_0",
+        "from": "S0_0",
+        "to": "S1_0",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_0-S2_0",
+        "from": "S1_0",
+        "to": "S2_0",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_0-A",
+        "from": "S2_0",
+        "to": "A",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "A-S3_0",
+        "from": "A",
+        "to": "S3_0",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_0-S0_1",
+        "from": "S0_0",
+        "to": "S0_1",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_1-S1_1",
+        "from": "S0_1",
+        "to": "S1_1",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_0-S1_1",
+        "from": "S1_0",
+        "to": "S1_1",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_1-S2_1",
+        "from": "S1_1",
+        "to": "S2_1",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_0-S2_1",
+        "from": "S2_0",
+        "to": "S2_1",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_1-S3_1",
+        "from": "S2_1",
+        "to": "S3_1",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S3_0-S3_1",
+        "from": "S3_0",
+        "to": "S3_1",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_1-S0_2",
+        "from": "S0_1",
+        "to": "S0_2",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_2-S1_2",
+        "from": "S0_2",
+        "to": "S1_2",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_1-S1_2",
+        "from": "S1_1",
+        "to": "S1_2",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_2-S2_2",
+        "from": "S1_2",
+        "to": "S2_2",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_1-S2_2",
+        "from": "S2_1",
+        "to": "S2_2",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_2-S3_2",
+        "from": "S2_2",
+        "to": "S3_2",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S3_1-S3_2",
+        "from": "S3_1",
+        "to": "S3_2",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_2-S0_3",
+        "from": "S0_2",
+        "to": "S0_3",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_3-S1_3",
+        "from": "S0_3",
+        "to": "S1_3",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_2-S1_3",
+        "from": "S1_2",
+        "to": "S1_3",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_3-S2_3",
+        "from": "S1_3",
+        "to": "S2_3",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_2-S2_3",
+        "from": "S2_2",
+        "to": "S2_3",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_3-S3_3",
+        "from": "S2_3",
+        "to": "S3_3",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S3_2-S3_3",
+        "from": "S3_2",
+        "to": "S3_3",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_3-S0_4",
+        "from": "S0_3",
+        "to": "S0_4",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_4-S1_4",
+        "from": "S0_4",
+        "to": "S1_4",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_3-S1_4",
+        "from": "S1_3",
+        "to": "S1_4",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_4-S2_4",
+        "from": "S1_4",
+        "to": "S2_4",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_3-S2_4",
+        "from": "S2_3",
+        "to": "S2_4",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_4-S3_4",
+        "from": "S2_4",
+        "to": "S3_4",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S3_3-S3_4",
+        "from": "S3_3",
+        "to": "S3_4",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_4-S0_5",
+        "from": "S0_4",
+        "to": "S0_5",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S0_5-S1_5",
+        "from": "S0_5",
+        "to": "S1_5",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_4-S1_5",
+        "from": "S1_4",
+        "to": "S1_5",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S1_5-S2_5",
+        "from": "S1_5",
+        "to": "S2_5",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_4-S2_5",
+        "from": "S2_4",
+        "to": "S2_5",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S2_5-S3_5",
+        "from": "S2_5",
+        "to": "S3_5",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S3_4-S3_5",
+        "from": "S3_4",
+        "to": "S3_5",
+        "roadClass": "city",
+        "points": [],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S3_2-H",
+        "from": "S3_2",
+        "to": "H",
+        "roadClass": "country",
+        "points": [
+          [
+            -245,
+            12,
+            340
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "H-I",
+        "from": "H",
+        "to": "I",
+        "roadClass": "country",
+        "points": [
+          [
+            -70,
+            13,
+            270
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "I-J",
+        "from": "I",
+        "to": "J",
+        "roadClass": "country",
+        "points": [
+          [
+            150,
+            12,
+            295
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "J-K",
+        "from": "J",
+        "to": "K",
+        "roadClass": "coast",
+        "points": [
+          [
+            360,
+            9,
+            355
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "K-D",
+        "from": "K",
+        "to": "D",
+        "roadClass": "coast",
+        "points": [
+          [
+            440,
+            7,
+            235
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "K-L",
+        "from": "K",
+        "to": "L",
+        "roadClass": "coast",
+        "points": [
+          [
+            340,
+            10,
+            525
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "L-M",
+        "from": "L",
+        "to": "M",
+        "roadClass": "country",
+        "points": [
+          [
+            100,
+            12,
+            565
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "M-N",
+        "from": "M",
+        "to": "N",
+        "roadClass": "country",
+        "points": [
+          [
+            -125,
+            12,
+            548
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "N-S3_4",
+        "from": "N",
+        "to": "S3_4",
+        "roadClass": "city",
+        "points": [
+          [
+            -260,
+            12,
+            525
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "N-H",
+        "from": "N",
+        "to": "H",
+        "roadClass": "country",
+        "points": [
+          [
+            -175,
+            12,
+            410
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "I-C",
+        "from": "I",
+        "to": "C",
+        "roadClass": "country",
+        "points": [
+          [
+            35,
+            16,
+            130
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "J-D",
+        "from": "J",
+        "to": "D",
+        "roadClass": "country",
+        "points": [
+          [
+            335,
+            9,
+            205
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "I-L",
+        "from": "I",
+        "to": "L",
+        "roadClass": "country",
+        "points": [
+          [
+            110,
+            12,
+            425
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "G-P",
+        "from": "G",
+        "to": "P",
+        "roadClass": "mountain",
+        "points": [
+          [
+            -350,
+            39,
+            -455
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "P-Q",
+        "from": "P",
+        "to": "Q",
+        "roadClass": "mountain",
+        "points": [
+          [
+            -170,
+            55,
+            -550
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "Q-R",
+        "from": "Q",
+        "to": "R",
+        "roadClass": "mountain",
+        "points": [
+          [
+            80,
+            55,
+            -510
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "R-S",
+        "from": "R",
+        "to": "S",
+        "roadClass": "mountain",
+        "points": [
+          [
+            300,
+            30,
+            -400
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "S-E",
+        "from": "S",
+        "to": "E",
+        "roadClass": "mountain",
+        "points": [
+          [
+            365,
+            19,
+            -315
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "F-Q",
+        "from": "F",
+        "to": "Q",
+        "roadClass": "mountain",
+        "points": [
+          [
+            -18,
+            62,
+            -493
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "F-R",
+        "from": "F",
+        "to": "R",
+        "roadClass": "mountain",
+        "points": [
+          [
+            100,
+            46,
+            -440
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "D-T",
+        "from": "D",
+        "to": "T",
+        "roadClass": "coast",
+        "points": [
+          [
+            460,
+            6,
+            5
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      },
+      {
+        "id": "T-E",
+        "from": "T",
+        "to": "E",
+        "roadClass": "coast",
+        "points": [
+          [
+            415,
+            11,
+            -218
+          ]
+        ],
+        "width": 12,
+        "lanes": 2
+      }
+    ]
+  }
+}

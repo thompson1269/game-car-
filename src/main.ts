@@ -4,9 +4,23 @@ import { Drivetrain } from "./drivetrain";
 import { EngineAudio } from "./engine-audio";
 import { MusicPlayer } from "./music-player";
 import { cars, isCarId, opponentRoster, type CarId } from "./cars";
+import { OpenWorldView } from "./world/render-world";
+import { MapDisplay } from "./world/map-display";
+import { roadPoint } from "./world/navigation";
+import { worldModel } from "./world/world";
+import { stepRoamVehicle, type RoamState } from "./simulation/roam-vehicle";
+import { TrafficSystem } from "./traffic/traffic";
+import { createGameRenderer } from "./render/renderer";
+import { getGltfLoader } from "./render/gltf";
+import { PerformanceDisplay } from "./render/performance";
+import { mountUi } from "./ui/app";
+import { publishUi } from "./ui/state";
+
+async function boot(): Promise<void> {
+mountUi();
 
 type TrackId = "city" | "backroads";
-type ScreenState = "menu" | "race" | "paused" | "finish";
+type ScreenState = "menu" | "race" | "paused" | "finish" | "map";
 type Quality = "balanced" | "performance";
 
 // Slow travel through the world while keeping the dashboard and steering responsive.
@@ -96,7 +110,8 @@ const trackDefinitions: Record<TrackId, TrackDefinition> = {
   },
 };
 
-const canvas = document.querySelector<HTMLCanvasElement>("#game-canvas")!;
+const { canvas, renderer, backend } = await createGameRenderer(document.querySelector<HTMLCanvasElement>("#game-canvas")!);
+const performanceDisplay = new URLSearchParams(location.search).get("stats") === "1" ? new PerformanceDisplay(backend) : null;
 const loading = document.querySelector<HTMLDivElement>("#loading")!;
 const loadingCopy = document.querySelector<HTMLSpanElement>("#loading-copy")!;
 const menu = document.querySelector<HTMLElement>("#menu")!;
@@ -110,17 +125,12 @@ const pauseQualitySelect = document.querySelector<HTMLSelectElement>("#pause-qua
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1500);
-const renderer = new THREE.WebGLRenderer({
-  canvas,
-  antialias: true,
-  alpha: false,
-  powerPreference: "high-performance",
-});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.32;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.documentElement.dataset.renderer = backend;
 
 const clock = new THREE.Timer();
 clock.connect(document);
@@ -173,6 +183,24 @@ let opponents: Vehicle[] = [];
 const carModels: Record<CarId, THREE.Group | null> = { "gr-gt": null, civic: null };
 let fallbackModel = false;
 let raceStarted = false;
+let freeRoam = false;
+let openWorldView: OpenWorldView | null = null;
+let traffic: TrafficSystem | null = null;
+let menuWorldPreview = false;
+let previewVehicle: THREE.Group | null = null;
+let natureReady = false;
+const previewFocus = new THREE.Vector3(-555, 13, 360);
+let mapDisplay: MapDisplay | null = null;
+let roamState: RoamState | null = null;
+let previousRoamState: RoamState | null = null;
+let simulationAccumulator = 0;
+let cameraOrbit = 0;
+let cameraHeight = 0;
+let cameraDistance = 11;
+let draggingCamera = false;
+let gamepadButtons: boolean[] = [];
+const roamButton = document.querySelector<HTMLButtonElement>("#roam-button")!;
+const mapScreen = document.querySelector<HTMLElement>("#map-screen")!;
 let countdown = 3;
 let countdownElapsed = 0;
 let raceTime = 0;
@@ -201,6 +229,13 @@ let countryEnvironmentMap: THREE.CanvasTexture | null = null;
 
 const courseLength = () => currentCurve.getLength();
 
+function syncUi(): void {
+  publishUi({
+    screen: currentState, freeRoam, car: selectedCar, track: selectedTrack.id, ready: carsReady,
+    civicAvailable: !civicLoadFailed, carStatus: carStatus.textContent ?? "",
+  });
+}
+
 function seededRandom(seed: number): () => number {
   let value = seed >>> 0;
   return () => {
@@ -220,7 +255,7 @@ function makeCanvasTexture(draw: (ctx: CanvasRenderingContext2D, width: number, 
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+  texture.anisotropy = 4;
   return texture;
 }
 
@@ -290,7 +325,7 @@ function createGrassTexture(): THREE.CanvasTexture {
     ctx.globalAlpha = 1;
   });
   texture.repeat.set(38, 38);
-  texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+  texture.anisotropy = 8;
   texture.needsUpdate = true;
   return texture;
 }
@@ -713,8 +748,7 @@ function addNatureScatter(group: THREE.Group, curve: THREE.CatmullRomCurve3, kin
 
 async function loadNatureLibrary(): Promise<void> {
   try {
-    const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
-    const gltf = await new GLTFLoader().loadAsync("/models/nature-pack-selected.glb");
+    const gltf = await (await getGltfLoader(renderer)).loadAsync("/models/nature-pack-selected.glb");
     const assets = new Map<string, THREE.Mesh>();
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((object) => {
@@ -724,6 +758,9 @@ async function loadNatureLibrary(): Promise<void> {
     if (activeNatureRoot?.parent === world) populateNaturePack(activeNatureRoot, activeNaturePlacements);
   } catch (error) {
     console.warn("Low-poly nature pack failed to load; using the local tree fallback.", error);
+  } finally {
+    natureReady = true;
+    if (carsReady && currentState === "menu") buildMenuWorld();
   }
 }
 
@@ -960,6 +997,12 @@ function removeWorldLights(): void {
 }
 
 function clearWorld(): void {
+  if (previewVehicle) { releaseCarPaint(previewVehicle); previewVehicle.removeFromParent(); previewVehicle = null; }
+  menuWorldPreview = false;
+  traffic?.dispose();
+  traffic = null;
+  openWorldView?.dispose();
+  openWorldView = null;
   activeNatureRoot = null;
   activeNaturePlacements = [];
   world.traverse((object) => {
@@ -1123,13 +1166,18 @@ function createCarVisual(carId: CarId, color: number, isPlayer: boolean): THREE.
     clone.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       const name = object.name.toLowerCase();
-      if (carId === "gr-gt" && !isPlayer && (name.includes("body") || name.includes("shell") || name.includes("bonnet"))) {
+      if (carId === "gr-gt" && (name.includes("body") || name.includes("shell") || name.includes("bonnet"))) {
         const source = Array.isArray(object.material) ? object.material : [object.material];
         object.material = source.map((material) => {
           const copy = material.clone();
-          if ("color" in copy) copy.color.multiply(new THREE.Color(color));
+          copy.userData.apexOwnedPaint = true;
+          if ("color" in copy) {
+            if (isPlayer) copy.color.set(color);
+            else copy.color.multiply(new THREE.Color(color));
+          }
           return copy;
         });
+        if (source.length === 1) object.material = object.material[0];
       }
     });
     visual.add(clone);
@@ -1170,6 +1218,7 @@ function updateCarPicker(): void {
       : selectedCar === "civic" ? "Supplied Civic sedan · Type R–inspired tuning" : "";
   carStatus.textContent = message;
   carStatus.hidden = !message;
+  syncUi();
 }
 
 function selectCar(id: CarId): void {
@@ -1181,6 +1230,7 @@ function selectCar(id: CarId): void {
     // The current selection still works without storage.
   }
   updateCarPicker();
+  if (menuWorldPreview) refreshPreviewCar();
 }
 
 async function loadToyotaModel(): Promise<THREE.Group> {
@@ -1190,11 +1240,7 @@ async function loadToyotaModel(): Promise<THREE.Group> {
 }
 
 async function loadCivicModel(): Promise<THREE.Group> {
-  const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
-    import("three/addons/loaders/GLTFLoader.js"),
-    import("three/addons/libs/meshopt_decoder.module.js"),
-  ]);
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync("/models/Honda_Civic.glb");
+  const gltf = await (await getGltfLoader(renderer)).loadAsync("/models/Honda_Civic.glb");
   return normalizeCivicModel(gltf.scene);
 }
 
@@ -1215,8 +1261,10 @@ async function loadCarModels(): Promise<void> {
   }
   carsReady = true;
   updateCarPicker();
+  if (natureReady && currentState === "menu") buildMenuWorld();
   loadingCopy.textContent = "Cars ready";
   startButton.disabled = false;
+  roamButton.disabled = false;
   window.setTimeout(() => loading.classList.add("done"), 320);
 }
 
@@ -1243,6 +1291,8 @@ function showToast(message: string): void {
 
 function setQuality(value: string): void {
   quality = value === "performance" ? "performance" : "balanced";
+  traffic?.setBalanced(quality === "balanced");
+  openWorldView?.setBalanced(quality === "balanced");
   qualitySelect.value = quality;
   pauseQualitySelect.value = quality;
   renderer.shadowMap.enabled = quality === "balanced";
@@ -1265,13 +1315,52 @@ function setQuality(value: string): void {
 }
 
 function clearVehicles(): void {
-  if (player) world.remove(player.root);
-  for (const opponent of opponents) world.remove(opponent.root);
+  if (player) { releaseCarPaint(player.root); world.remove(player.root); }
+  for (const opponent of opponents) { releaseCarPaint(opponent.root); world.remove(opponent.root); }
   player = null;
   opponents = [];
 }
 
+function releaseCarPaint(root: THREE.Object3D): void {
+  root.traverse(o => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const material of Array.isArray(o.material) ? o.material : [o.material])
+      if (material.userData.apexOwnedPaint) material.dispose();
+  });
+}
+
+function refreshPreviewCar(): void {
+  if (previewVehicle) { releaseCarPaint(previewVehicle); previewVehicle.removeFromParent(); }
+  const road = worldModel.roads.find(r => r.edge.id === "S0_2-S1_2") ?? worldModel.roads[0];
+  const p = roadPoint(road, Math.min(24, road.length / 2));
+  previewVehicle = createCarVisual(selectedCar, 0xe6e9e1, true);
+  previewVehicle.position.set(p.x, p.y + 0.05, p.z);
+  previewVehicle.rotation.y = Math.atan2(p.dx, p.dz);
+  scene.add(previewVehicle);
+  previewFocus.set(p.x, p.y + 1, p.z);
+}
+
+function buildMenuWorld(): void {
+  if (menuWorldPreview || !carsReady) return;
+  clearWorld();
+  countryEnvironmentMap ??= createEnvironmentMap("country");
+  scene.environment = countryEnvironmentMap;
+  scene.environmentIntensity = 1.05;
+  renderer.toneMappingExposure = 1.12;
+  openWorldView = new OpenWorldView(scene, quality === "balanced", natureAssetMeshes);
+  mapDisplay ??= new MapDisplay();
+  menuWorldPreview = true;
+  refreshPreviewCar();
+  camera.far = 2200; camera.updateProjectionMatrix();
+}
+
 function startRace(trackId: TrackId): void {
+  freeRoam = false;
+  roamState = previousRoamState = null;
+  simulationAccumulator = 0;
+  cameraOrbit = cameraHeight = 0;
+  cameraDistance = 11;
+  hud.classList.remove("free-roam");
   engineAudio.setCar(selectedCar);
   engineAudio.start();
   engineAudio.playIgnition();
@@ -1319,8 +1408,94 @@ function startRace(trackId: TrackId): void {
   menu.classList.add("leaving");
   hud.classList.remove("hidden");
   currentState = "race";
+  syncUi();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   keys.clear();
   showToast(fallbackModel && selectedCar === "gr-gt" ? "GR GT FALLBACK MODEL ACTIVE" : cars[selectedCar].name.toUpperCase() + " READY");
+}
+
+function startFreeRoam(): void {
+  if (!carsReady) return;
+  clearVehicles();
+  if (!menuWorldPreview) clearWorld();
+  if (previewVehicle) { releaseCarPaint(previewVehicle); previewVehicle.removeFromParent(); previewVehicle = null; }
+  menuWorldPreview = false;
+  freeRoam = true;
+  simulationAccumulator = 0;
+  cameraOrbit = cameraHeight = 0;
+  cameraDistance = 11;
+  engineAudio.setCar(selectedCar);
+  engineAudio.start();
+  engineAudio.playIgnition();
+  music.start("backroads", engineAudio.audioContext);
+  drivetrain.reset(cars[selectedCar]);
+  countryEnvironmentMap ??= createEnvironmentMap("country");
+  scene.environment = countryEnvironmentMap;
+  scene.environmentIntensity = 1.05;
+  renderer.toneMappingExposure = 1.12;
+  openWorldView ??= new OpenWorldView(scene, quality === "balanced", natureAssetMeshes);
+  const weather = document.querySelector<HTMLSelectElement>("#weather-select")!.value;
+  if (weather === "auto" || weather === "clear" || weather === "rain" || weather === "snow") openWorldView.setWeather(weather);
+  traffic = new TrafficSystem(worldModel, quality === "balanced", engineAudio.audioContext);
+  scene.add(traffic.root);
+  const road = worldModel.roads.find(r => r.edge.id === "S0_2-S1_2") ?? worldModel.roads[0];
+  const spawn = roadPoint(road, 24);
+  const yaw = Math.atan2(spawn.dx, spawn.dz);
+  roamState = { x: spawn.x, z: spawn.z, y: spawn.y + 0.05, yaw, speed: 0, pitch: 0, roll: 0 };
+  previousRoamState = { ...roamState };
+  player = createVehicle(selectedCar, 0xe6e9e1, true);
+  player.root.rotation.order = "YXZ";
+  player.root.position.set(spawn.x, spawn.y + 0.05, spawn.z);
+  player.root.rotation.y = yaw;
+  player.yaw = yaw;
+  mapDisplay ??= new MapDisplay();
+  mapDisplay.clear();
+  mapDisplay.update(spawn.x, spawn.z, yaw, 0.1);
+  camera.position.set(spawn.x - Math.sin(yaw) * 12, spawn.y + 6, spawn.z - Math.cos(yaw) * 12);
+  camera.far = 2200;
+  camera.updateProjectionMatrix();
+  raceStarted = true;
+  raceTime = 0;
+  uiTimer = 0;
+  statusLine.textContent = "";
+  document.querySelector<HTMLElement>("#hud-track")!.textContent = "JAPAN FREE ROAM";
+  speedReadout.textContent = "000";
+  hud.classList.add("free-roam");
+  hud.classList.remove("hidden");
+  pauseScreen.classList.add("hidden");
+  finishScreen.classList.add("hidden");
+  mapScreen.classList.add("hidden");
+  menu.classList.add("leaving");
+  currentState = "race";
+  syncUi();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  keys.clear();
+  updateSoundButton();
+  showToast("M — WORLD MAP");
+}
+
+function openMap(): void {
+  if (!freeRoam || currentState !== "race" || !mapDisplay) return;
+  currentState = "map";
+  syncUi();
+  music.pause();
+  engineAudio.stop();
+  traffic?.silence();
+  keys.clear();
+  mapScreen.classList.remove("hidden");
+  mapDisplay.open();
+  document.querySelector<HTMLCanvasElement>("#world-map-canvas")!.focus();
+}
+
+function closeMap(): void {
+  if (currentState !== "map") return;
+  currentState = "race";
+  syncUi();
+  mapScreen.classList.add("hidden");
+  engineAudio.start();
+  music.resume(engineAudio.audioContext);
+  keys.clear();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 }
 
 function positionOpponent(opponent: Vehicle, index: number): void {
@@ -1337,14 +1512,17 @@ function positionOpponent(opponent: Vehicle, index: number): void {
 }
 
 function restartRace(): void {
-  startRace(lastTrackId);
+  if (freeRoam) startFreeRoam();
+  else startRace(lastTrackId);
 }
 
 function pauseRace(): void {
   if (currentState !== "race") return;
   currentState = "paused";
+  syncUi();
   music.pause();
   engineAudio.stop();
+  traffic?.silence();
   keys.clear();
   pauseScreen.classList.remove("hidden");
 }
@@ -1352,10 +1530,12 @@ function pauseRace(): void {
 function resumeRace(): void {
   if (currentState !== "paused") return;
   currentState = "race";
+  syncUi();
   engineAudio.start();
   music.resume(engineAudio.audioContext);
   pauseScreen.classList.add("hidden");
   keys.clear();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 }
 
 function showMenu(): void {
@@ -1364,6 +1544,12 @@ function showMenu(): void {
   engineAudio.stop();
   keys.clear();
   clearVehicles();
+  if (freeRoam) {
+    freeRoam = false;
+    roamState = previousRoamState = null;
+    hud.classList.remove("free-roam");
+    mapScreen.classList.add("hidden");
+  }
   toast.classList.add("hidden");
   toastTimer = 0;
   menu.classList.remove("leaving");
@@ -1372,6 +1558,9 @@ function showMenu(): void {
   finishScreen.classList.add("hidden");
   scene.background = new THREE.Color(0x14201c);
   scene.fog = new THREE.Fog(0x14201c, 190, 620);
+  if (natureReady) buildMenuWorld();
+  else buildWorld(selectedTrack);
+  syncUi();
 }
 
 function currentRaceProgress(): number {
@@ -1399,6 +1588,7 @@ function updatePositionReadout(): void {
 
 function finishRace(): void {
   currentState = "finish";
+  syncUi();
   music.stop();
   engineAudio.stop();
   keys.clear();
@@ -1431,6 +1621,14 @@ function nearestPoint(position: THREE.Vector3): { distance: number; t: number; p
 
 function resetPlayer(): void {
   if (!player) return;
+  if (freeRoam && roamState) {
+    const road = worldModel.nearestRoad(roamState.x, roamState.z, true);
+    if (!road) return;
+    roamState = { x: road.x, z: road.z, y: road.y + 0.05, yaw: Math.atan2(road.dx, road.dz), speed: 0, pitch: 0, roll: 0 };
+    previousRoamState = { ...roamState };
+    showToast("BACK ON THE ROAD");
+    return;
+  }
   const nearest = nearestPoint(player.root.position);
   const tangent = currentCurve.getTangentAt(nearest.t).normalize();
   player.root.position.copy(nearest.point);
@@ -1441,16 +1639,69 @@ function resetPlayer(): void {
   showToast("BACK ON THE LINE");
 }
 
-function updatePlayer(delta: number): void {
+function updateRoamPlayer(delta: number, pad: Gamepad | null): void {
+  if (!roamState || !player || !openWorldView) return;
+  if (keys.has("KeyR")) { keys.delete("KeyR"); resetPlayer(); }
+  const axis = pad?.axes[0] ?? 0;
+  const stick = Math.abs(axis) < 0.15 ? 0 : -Math.sign(axis) * (Math.abs(axis) - 0.15) / 0.85;
+  const steer = (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) -
+    (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) + stick;
+  const throttle = keys.has("KeyW") || keys.has("ArrowUp") ? 1 : pad?.buttons[7]?.value ?? 0;
+  const brake = keys.has("KeyS") || keys.has("ArrowDown") ? 1 : pad?.buttons[6]?.value ?? 0;
+  const handbrake = keys.has("Space") || !!pad?.buttons[0]?.pressed;
+  previousRoamState = { ...roamState };
+  roamState = stepRoamVehicle(roamState, { throttle, brake, steer, handbrake }, delta,
+    cars[player.carId], drivetrain, worldModel, openWorldView.collisions);
+  traffic?.update(delta, roamState.x, roamState.z, roamState.yaw);
+  const contact = traffic?.resolvePlayer(roamState.x, roamState.z);
+  if (contact?.hit) {
+    roamState.x = contact.x; roamState.z = contact.z;
+    roamState.y = worldModel.height(contact.x, contact.z) + 0.05;
+    roamState.speed *= 0.35;
+  }
+  player.speed = roamState.speed;
+  player.yaw = roamState.yaw;
+  drivetrain.update(player.speed, throttle > 0 && brake === 0, delta);
+}
+
+function renderRoamPose(alpha: number): void {
+  if (!player || !roamState || !previousRoamState) return;
+  const a = previousRoamState, b = roamState;
+  const mix = (x: number, y: number) => x + (y - x) * alpha;
+  player.root.position.set(mix(a.x, b.x), mix(a.y, b.y), mix(a.z, b.z));
+  player.root.rotation.set(mix(a.pitch, b.pitch), mix(a.yaw, b.yaw), mix(a.roll, b.roll), "YXZ");
+}
+
+function readGamepad(): Gamepad | null {
+  let pad: Gamepad | null = null;
+  try { pad = navigator.getGamepads?.().find(p => p?.connected) ?? null; }
+  catch { return null; }
+  if (!pad) { gamepadButtons = []; return null; }
+  const pressed = Array.from(pad.buttons, b => b.pressed);
+  const edge = (index: number) => pressed[index] && !gamepadButtons[index];
+  if (currentState === "race" && raceStarted) {
+    if (edge(5)) drivetrain.shiftUp();
+    if (edge(4) && drivetrain.shiftDown()) engineAudio.downshift();
+    if (edge(8) && freeRoam) openMap();
+    else if (edge(9)) pauseRace();
+  } else if (currentState === "map" && (edge(8) || edge(9))) closeMap();
+  else if (currentState === "paused" && edge(9)) resumeRace();
+  gamepadButtons = pressed;
+  return pad;
+}
+
+function updatePlayer(delta: number, pad: Gamepad | null): void {
   if (!player) return;
   const spec = cars[player.carId];
-  const throttle = keys.has("KeyW") || keys.has("ArrowUp");
-  const brake = keys.has("KeyS") || keys.has("ArrowDown");
+  const throttle = keys.has("KeyW") || keys.has("ArrowUp") ? 1 : pad?.buttons[7]?.value ?? 0;
+  const brake = keys.has("KeyS") || keys.has("ArrowDown") ? 1 : pad?.buttons[6]?.value ?? 0;
   const steerLeft = keys.has("KeyA") || keys.has("ArrowLeft");
   const steerRight = keys.has("KeyD") || keys.has("ArrowRight");
-  const handbrake = keys.has("Space");
+  const handbrake = keys.has("Space") || !!pad?.buttons[0]?.pressed;
   // With the car facing +Z, positive yaw turns left in the chase camera.
-  const steering = (steerLeft ? 1 : 0) - (steerRight ? 1 : 0);
+  const axis = pad?.axes[0] ?? 0;
+  const stick = Math.abs(axis) < 0.15 ? 0 : -Math.sign(axis) * (Math.abs(axis) - 0.15) / 0.85;
+  const steering = (steerLeft ? 1 : 0) - (steerRight ? 1 : 0) + stick;
   const nearest = nearestPoint(player.root.position);
   const onRoad = nearest.distance <= selectedTrack.roadWidth / 2 + 1.25;
   const roadTopSpeed = (handbrake ? 40 : (onRoad ? 125 : 78)) * spec.speedScale;
@@ -1458,7 +1709,7 @@ function updatePlayer(delta: number): void {
   if (throttle) {
     if (player.speed < topSpeed) {
       const power = handbrake ? 18 * spec.acceleration : 52 * drivetrain.accelerationScale(player.speed);
-      player.speed = Math.min(topSpeed, player.speed + delta * power);
+      player.speed = Math.min(topSpeed, player.speed + delta * power * throttle);
     } else if (player.speed > topSpeed) {
       const engineBraking = player.speed > drivetrain.maxForwardSpeed
         ? 18 + Math.min(32, (player.speed - drivetrain.maxForwardSpeed) * 0.8)
@@ -1473,8 +1724,8 @@ function updatePlayer(delta: number): void {
     }
   }
   if (brake) {
-    if (player.speed > 0.5) player.speed = Math.max(0, player.speed - delta * (handbrake ? 33 : 30));
-    else player.speed = Math.max(-12 * spec.speedScale, player.speed - delta * 10 * spec.acceleration);
+    if (player.speed > 0.5) player.speed = Math.max(0, player.speed - delta * (handbrake ? 33 : 30) * brake);
+    else player.speed = Math.max(-12 * spec.speedScale, player.speed - delta * 10 * spec.acceleration * brake);
   }
   const speedFactor = 0.22 + Math.min(1, Math.abs(player.speed) / (35 * spec.speedScale)) * 0.82;
   const steeringSpeedScale = 1 - Math.min(1, Math.abs(player.speed) / (125 * spec.speedScale)) * 0.38;
@@ -1540,6 +1791,14 @@ function updateOpponents(delta: number): void {
 }
 
 function updateCamera(delta: number): void {
+  if (menuWorldPreview && !player) {
+    menuPreviewYaw += delta * 0.15;
+    camera.position.set(previewFocus.x - 13 + Math.sin(menuPreviewYaw) * 1.6,
+      previewFocus.y + 5.4 + Math.cos(menuPreviewYaw * 0.7) * 0.5,
+      previewFocus.z + 8.5 + Math.cos(menuPreviewYaw) * 1.5);
+    camera.lookAt(previewFocus.x + 8, previewFocus.y + 0.8, previewFocus.z - 8);
+    return;
+  }
   if (!player) {
     const radius = 315;
     menuPreviewYaw += delta * 0.055;
@@ -1547,12 +1806,16 @@ function updateCamera(delta: number): void {
     camera.lookAt(0, 10, 68);
     return;
   }
-  const forward = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
+  const angle = player.yaw + (freeRoam ? cameraOrbit : 0);
+  const forward = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle));
   const speedRatio = Math.min(1, Math.abs(player.speed) / 125);
-  desiredCameraPosition.copy(player.root.position).addScaledVector(forward, -11 - speedRatio * 2.2);
-  desiredCameraPosition.y += 5.6 + speedRatio * 0.35;
+  desiredCameraPosition.copy(player.root.position).addScaledVector(forward, -(freeRoam ? cameraDistance : 11) - speedRatio * 2.2);
+  desiredCameraPosition.y += 5.6 + speedRatio * 0.35 + (freeRoam ? cameraHeight : 0);
+  if (freeRoam) desiredCameraPosition.y = Math.max(desiredCameraPosition.y,
+    worldModel.height(desiredCameraPosition.x, desiredCameraPosition.z) + 1.8);
   camera.position.lerp(desiredCameraPosition, 1 - Math.exp(-delta * 3.7));
-  cameraLookTarget.copy(player.root.position).addScaledVector(forward, 4.4 + speedRatio * 1.8);
+  cameraLookTarget.copy(player.root.position).addScaledVector(
+    freeRoam ? new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)) : forward, 4.4 + speedRatio * 1.8);
   cameraLookTarget.y += 1.4;
   camera.lookAt(cameraLookTarget);
   camera.fov = THREE.MathUtils.damp(camera.fov, 62 + Math.min(15, Math.abs(player.speed) * 0.12), 2.8, delta);
@@ -1565,6 +1828,11 @@ function updateHud(delta: number): void {
     if (toastTimer <= 0) toast.classList.add("hidden");
   }
   if (!player || currentState !== "race") return;
+  if (freeRoam && roamState) {
+    raceTime += delta;
+    mapDisplay?.update(roamState.x, roamState.z, roamState.yaw, delta);
+    return;
+  }
   if (!raceStarted) {
     countdownElapsed += delta;
     const value = 3 - Math.floor(countdownElapsed);
@@ -1631,13 +1899,16 @@ function setSelectedTrack(id: TrackId): void {
     card.classList.toggle("selected", card.dataset.track === id);
   });
   selectedTrack = trackDefinitions[id];
+  syncUi();
 }
 
 function renderFrame(): void {
+  const frameStart = performanceDisplay ? performance.now() : 0;
   requestAnimationFrame(renderFrame);
   clock.update();
   const rawDelta = Math.min(clock.getDelta(), 1);
   const delta = Math.min(rawDelta, 0.05);
+  const pad = readGamepad();
   averageFrame += (Math.min(rawDelta, 0.2) - averageFrame) * 0.075;
   performanceCheckElapsed += rawDelta;
   if (performanceCheckElapsed >= 1.5) {
@@ -1651,26 +1922,32 @@ function renderFrame(): void {
     }
   }
   if (currentState === "race" && player) {
-    updateHud(rawDelta);
+    updateHud(Math.min(rawDelta, 0.1));
     if (raceStarted) {
-      let remaining = rawDelta;
-      while (remaining > 0.0001 && currentState === "race") {
-        const step = Math.min(remaining, 1 / 30);
-        updatePlayer(step);
+      const step = 1 / 60;
+      simulationAccumulator = Math.min(0.1, simulationAccumulator + Math.min(rawDelta, 0.1));
+      while (simulationAccumulator + 1e-9 >= step && currentState === "race") {
+        if (freeRoam) updateRoamPlayer(step, pad);
+        else updatePlayer(step, pad);
         if (currentState !== "race") break;
-        const throttleHeld = (keys.has("KeyW") || keys.has("ArrowUp")) && !keys.has("KeyS") && !keys.has("ArrowDown");
-        drivetrain.update(player.speed, throttleHeld, step);
-        updateOpponents(step);
-        remaining -= step;
+        if (!freeRoam) {
+          const throttleHeld = (keys.has("KeyW") || keys.has("ArrowUp") || (pad?.buttons[7]?.value ?? 0) > 0.05) &&
+            !keys.has("KeyS") && !keys.has("ArrowDown") && (pad?.buttons[6]?.value ?? 0) < 0.05;
+          drivetrain.update(player.speed, throttleHeld, step);
+          updateOpponents(step);
+        }
+        simulationAccumulator -= step;
       }
+      if (freeRoam) renderRoamPose(Math.max(0, simulationAccumulator / step));
     }
     if (currentState === "race" && player) {
-      const throttleHeld = raceStarted && (keys.has("KeyW") || keys.has("ArrowUp")) && !keys.has("KeyS") && !keys.has("ArrowDown");
+      const throttleHeld = raceStarted && (keys.has("KeyW") || keys.has("ArrowUp") || (pad?.buttons[7]?.value ?? 0) > 0.05) &&
+        !keys.has("KeyS") && !keys.has("ArrowDown") && (pad?.buttons[6]?.value ?? 0) < 0.05;
       speedReadout.textContent = String(Math.round(Math.abs(player.speed) * 3.6)).padStart(3, "0");
       updateRevHud();
       engineAudio.update(drivetrain.rpm, throttleHeld, player.speed);
     }
-  } else if (currentState === "menu") {
+  } else if (currentState === "menu" && !menuWorldPreview) {
     const previewTarget = new THREE.Vector3(0, 16, 55);
     camera.position.x = THREE.MathUtils.damp(camera.position.x, 230 * Math.sin(menuPreviewYaw), 0.5, delta);
     camera.position.y = THREE.MathUtils.damp(camera.position.y, 90, 0.5, delta);
@@ -1680,7 +1957,15 @@ function renderFrame(): void {
     updateCamera(delta);
   }
   updateCamera(delta);
+  if (menuWorldPreview && openWorldView && currentState === "menu") openWorldView.update(delta, previewFocus, camera);
+  if (freeRoam && openWorldView && player && currentState === "race")
+    openWorldView.update(delta, player.root.position, camera);
+  if (freeRoam && traffic && player && currentState === "race") {
+    traffic.render();
+    traffic.updateAudio(player.root.position.x, player.root.position.z, player.yaw);
+  }
   renderer.render(scene, camera);
+  performanceDisplay?.record(rawDelta, performance.now() - frameStart, renderer, scene, openWorldView?.lastTileMs);
 }
 
 function handleResize(): void {
@@ -1701,6 +1986,31 @@ document.querySelectorAll<HTMLButtonElement>(".car-card").forEach((card) => {
 startButton.addEventListener("click", () => {
   if (!startButton.disabled) startRace(selectedTrack.id);
 });
+roamButton.addEventListener("click", startFreeRoam);
+document.querySelector<HTMLButtonElement>("#roam-map-button")!.addEventListener("click", openMap);
+document.querySelector<HTMLButtonElement>("#close-map")!.addEventListener("click", closeMap);
+document.querySelector<HTMLSelectElement>("#weather-select")!.addEventListener("change", event => {
+  const value = (event.currentTarget as HTMLSelectElement).value;
+  if (value === "auto" || value === "clear" || value === "rain" || value === "snow") openWorldView?.setWeather(value);
+});
+canvas.addEventListener("pointerdown", event => {
+  if (!freeRoam || currentState !== "race" || event.button !== 0) return;
+  draggingCamera = true;
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener("pointermove", event => {
+  if (!draggingCamera || currentState !== "race") return;
+  cameraOrbit -= event.movementX * 0.008;
+  cameraHeight = THREE.MathUtils.clamp(cameraHeight + event.movementY * 0.045, -2.5, 9);
+});
+const stopCameraDrag = () => { draggingCamera = false; };
+canvas.addEventListener("pointerup", stopCameraDrag);
+canvas.addEventListener("pointercancel", stopCameraDrag);
+canvas.addEventListener("wheel", event => {
+  if (!freeRoam || currentState !== "race") return;
+  event.preventDefault();
+  cameraDistance = THREE.MathUtils.clamp(cameraDistance + event.deltaY * 0.012, 6, 23);
+}, { passive: false });
 document.querySelector<HTMLButtonElement>("#pause-button")!.addEventListener("click", pauseRace);
 soundButton.addEventListener("click", (event) => {
   engineAudio.toggleMute();
@@ -1728,6 +2038,15 @@ qualitySelect.addEventListener("change", () => setQuality(qualitySelect.value));
 pauseQualitySelect.addEventListener("change", () => setQuality(pauseQualitySelect.value));
 window.addEventListener("resize", handleResize);
 window.addEventListener("keydown", (event) => {
+  if (event.code === "KeyM" && !event.repeat && freeRoam) {
+    event.preventDefault();
+    if (currentState === "map") closeMap();
+    else if (currentState === "race") openMap();
+    return;
+  }
+  if (event.code === "Escape" && currentState === "map") {
+    event.preventDefault(); closeMap(); return;
+  }
   if (event.code === "Space" && event.target instanceof HTMLElement && event.target.closest("button, select")) return;
   if (currentState === "race" && raceStarted && (event.code === "KeyQ" || event.code === "KeyE")) {
     event.preventDefault();
@@ -1746,7 +2065,7 @@ window.addEventListener("keydown", (event) => {
   if (currentState === "race") keys.add(event.code);
 });
 window.addEventListener("keyup", (event) => keys.delete(event.code));
-window.addEventListener("blur", () => keys.clear());
+window.addEventListener("blur", () => { keys.clear(); draggingCamera = false; gamepadButtons = []; });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && currentState === "race") pauseRace();
 });
@@ -1761,4 +2080,18 @@ void loadCarModels();
 void loadNatureLibrary();
 requestAnimationFrame(() => {
   renderFrame();
+});
+}
+
+void boot().catch(error => {
+  console.error("Game initialization failed.", error);
+  const loading = document.querySelector<HTMLElement>("#loading")!;
+  loading.classList.remove("done");
+  const copy = document.querySelector<HTMLElement>("#loading-copy")!;
+  copy.textContent = "Graphics could not start. Enable WebGL 2 or WebGPU and try again.";
+  const retry = document.createElement("button");
+  retry.className = "secondary-button";
+  retry.textContent = "RETRY";
+  retry.addEventListener("click", () => location.reload());
+  loading.append(retry);
 });

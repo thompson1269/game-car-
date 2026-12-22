@@ -4,11 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#09110e" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta
       name="description"
-      content="A desktop browser arcade racer featuring the Toyota GR GT and Honda Civic."
+      content="Explore a Japanese-inspired open world and race the Toyota GR GT or Honda Civic in Apex Drive."
     />
-    <title>APEX — City & Country</title>
+    <title>APEX — Japan Open World</title>
   </head>
   <body>
     <div id="app">
@@ -20,171 +21,7 @@
         <span class="loading-track"><span></span></span>
       </div>
 
-      <main id="menu" class="menu-screen">
-        <header class="topbar">
-          <a class="wordmark" href="#" aria-label="Apex home">
-            <span class="wordmark-icon">A</span>
-            <span>APEX<span class="wordmark-slash">/</span>DRIVE</span>
-          </a>
-          <div class="edition">SINGLE PLAYER <i></i> 2026</div>
-        </header>
-
-        <section class="hero-copy">
-          <p class="eyebrow"><span></span> TWO ROADS. ONE START LINE.</p>
-          <h1>Find your<br /><em>line.</em></h1>
-          <p class="hero-description">
-            Choose your car and race through a neon city or out on the backroads.
-          </p>
-        </section>
-
-        <section class="race-picker" aria-label="Choose a race">
-          <div class="section-label"><span>01</span> SELECT YOUR CAR</div>
-          <div class="car-options" role="group" aria-label="Choose your car">
-            <button class="car-card selected" data-car="gr-gt" type="button" aria-pressed="true">
-              <strong>Toyota GR GT</strong><span>450 KM/H · 7 GEARS</span>
-            </button>
-            <button class="car-card" data-car="civic" type="button" aria-pressed="false" disabled>
-              <strong>Honda Civic</strong><span>225 KM/H · 6 GEARS</span>
-            </button>
-          </div>
-          <p id="car-status" class="car-status" aria-live="polite" hidden></p>
-          <div class="section-label race-section-label"><span>02</span> SELECT YOUR RACE</div>
-          <div class="race-options">
-            <button class="race-card selected" data-track="city" type="button">
-              <span class="race-card-index">01 / CIRCUIT</span>
-              <span class="race-card-title">Night District</span>
-              <span class="race-card-copy">A fast city loop, lit after dark.</span>
-              <span class="race-card-bottom"><span>URBAN</span><b>↗</b></span>
-            </button>
-            <button class="race-card" data-track="backroads" type="button">
-              <span class="race-card-index">02 / CIRCUIT</span>
-              <span class="race-card-title">Pine Ridge</span>
-              <span class="race-card-copy">A winding run through the hills.</span>
-              <span class="race-card-bottom"><span>COUNTRY</span><b>↗</b></span>
-            </button>
-          </div>
-          <div class="race-actions">
-            <button id="start-button" class="start-button" type="button" disabled>
-              <span>START RACE</span><b>→</b>
-            </button>
-            <label class="quality-picker">
-              <span>GRAPHICS</span>
-              <select id="quality-select" aria-label="Graphics quality">
-                <option value="balanced">Balanced</option>
-                <option value="performance">Performance</option>
-              </select>
-            </label>
-          </div>
-          <div class="music-controls" role="group" aria-label="Music settings">
-            <button class="music-toggle" data-music-toggle type="button" aria-label="Music" aria-pressed="true">Music on</button>
-            <label class="music-volume">
-              <span>VOLUME</span>
-              <input data-music-volume type="range" min="0" max="100" value="30" aria-label="Music volume" />
-              <output data-music-value>30%</output>
-            </label>
-            <span class="music-status" data-music-status hidden>Music unavailable</span>
-          </div>
-        </section>
-
-        <footer class="menu-footer">
-          <div class="controls-hint">
-            <span class="keycap wide">W / ↑</span><span>ACCELERATE</span><span class="hint-divider"></span>
-            <span class="keycap">A / D</span><span>STEER</span><span class="hint-divider"></span>
-            <span class="keycap wide">SPACE</span><span>HANDBRAKE</span><span class="hint-divider"></span>
-            <span class="keycap">Q</span><span>SHIFT UP</span><span class="keycap">E</span><span>SHIFT DOWN</span>
-          </div>
-          <span class="model-credit">
-            <span>TOYOTA GR GT <i>·</i> MODEL BY JUSTGAME</span>
-            <span>PINE TREE BY SPRING <i>·</i> SKETCHFAB <i>·</i> CC BY 4.0</span>
-            <span><a href="https://sketchfab.com/3d-models/honda-civic-81317a396a1947d48fa17d1c1cb20108" target="_blank" rel="noopener">HONDA CIVIC BY ITSDIYOR</a> <i>·</i> <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></span>
-          </span>
-        </footer>
-      </main>
-
-      <section id="hud" class="hud hidden" aria-live="polite">
-        <div class="hud-topline">
-          <div class="race-label"><span class="hud-dot"></span><span id="hud-track">NIGHT DISTRICT</span></div>
-          <div class="race-time"><span>TIME</span><strong id="hud-time">00:00.00</strong></div>
-          <div class="hud-actions">
-            <button id="sound-button" class="pause-button sound-button" type="button" aria-label="Mute engine sound" aria-pressed="false" title="Mute engine sound">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 9h4l5-4v14l-5-4H3z" />
-                <path class="sound-waves" d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" />
-                <path class="sound-slash" d="M15 9l6 6m0-6-6 6" />
-              </svg>
-            </button>
-            <button id="pause-button" class="pause-button" type="button" aria-label="Pause race">Ⅱ</button>
-          </div>
-        </div>
-        <div class="hud-bottom">
-          <div class="race-progress">
-            <div class="progress-top"><span id="hud-lap">LAP 1 / 3</span><span id="hud-position">1ST / 4</span></div>
-            <div class="progress-track"><span id="progress-fill"></span></div>
-            <div id="hud-message" class="hud-message">GET READY</div>
-          </div>
-          <div class="speed-cluster">
-            <div id="rev-hud" class="rev-hud" role="img" aria-label="Engine RPM gauge">
-              <div class="rev-header"><span>REV / MIN</span><span>GEAR <b id="hud-gear">1</b></span></div>
-              <svg class="rev-dial" viewBox="0 0 144 80" aria-hidden="true">
-                <defs>
-                  <linearGradient id="rev-gradient" x1="0" x2="1" y1="0" y2="0">
-                    <stop offset="0%" stop-color="#b9f26a" />
-                    <stop offset="72%" stop-color="#f5d66c" />
-                    <stop offset="100%" stop-color="#ff625d" />
-                  </linearGradient>
-                </defs>
-                <path class="rev-track" d="M 11 70 A 61 61 0 0 1 133 70" />
-                <path id="hud-rpm-arc" class="rev-arc" d="M 11 70 A 61 61 0 0 1 133 70" />
-                <line id="hud-rpm-needle" class="rev-needle" x1="72" y1="70" x2="72" y2="27" />
-                <circle class="rev-hub" cx="72" cy="70" r="4" />
-              </svg>
-              <div class="rev-footer">
-                <strong id="hud-rpm">900</strong><span>RPM</span>
-                <div class="rev-shift-lights" aria-hidden="true"><i class="rev-shift-light"></i><i class="rev-shift-light"></i><i class="rev-shift-light"></i><i class="rev-shift-light"></i><i class="rev-shift-light"></i><i class="rev-shift-light"></i></div>
-              </div>
-            </div>
-            <div class="speed-block"><strong id="hud-speed">000</strong><span>KM/H</span></div>
-          </div>
-        </div>
-      </section>
-
-      <div id="pause-screen" class="modal-screen hidden">
-        <div class="modal-panel">
-          <p class="eyebrow"><span></span> RACE PAUSED</p>
-          <h2>Catch your<br /><em>breath.</em></h2>
-          <div class="modal-actions">
-            <button id="resume-button" class="start-button" type="button"><span>RESUME</span><b>→</b></button>
-            <button id="restart-button" class="secondary-button" type="button">RESTART RACE</button>
-            <button id="menu-button" class="secondary-button" type="button">CHANGE RACE</button>
-          </div>
-          <label class="quality-picker modal-quality"><span>GRAPHICS</span><select id="pause-quality-select" aria-label="Graphics quality"><option value="balanced">Balanced</option><option value="performance">Performance</option></select></label>
-          <div class="music-controls" role="group" aria-label="Music settings">
-            <button class="music-toggle" data-music-toggle type="button" aria-label="Music" aria-pressed="true">Music on</button>
-            <label class="music-volume">
-              <span>VOLUME</span>
-              <input data-music-volume type="range" min="0" max="100" value="30" aria-label="Music volume" />
-              <output data-music-value>30%</output>
-            </label>
-            <span class="music-status" data-music-status hidden>Music unavailable</span>
-          </div>
-        </div>
-      </div>
-
-      <div id="finish-screen" class="modal-screen hidden">
-        <div class="modal-panel finish-panel">
-          <p class="eyebrow"><span></span> CHECKERED FLAG</p>
-          <h2 id="finish-title">Race<br /><em>complete.</em></h2>
-          <div class="finish-stats">
-            <div><span>POSITION</span><strong id="finish-position">1ST</strong></div>
-            <div><span>TIME</span><strong id="finish-time">00:00.00</strong></div>
-          </div>
-          <div class="modal-actions">
-            <button id="again-button" class="start-button" type="button"><span>RACE AGAIN</span><b>→</b></button>
-            <button id="change-race-button" class="secondary-button" type="button">CHOOSE ANOTHER RACE</button>
-          </div>
-        </div>
-      </div>
-
+      <div id="ui-root"></div>
       <div id="toast" class="toast hidden" aria-live="polite"></div>
       <div class="vignette"></div>
     </div>

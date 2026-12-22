@@ -1,10 +1,12 @@
 # APEX / DRIVE
 
-A desktop browser arcade racer with two circuits and selectable Toyota GR GT and Honda Civic cars.
+A desktop browser arcade racer with a Japanese-inspired open world, two circuits and selectable Toyota GR GT and Honda Civic cars.
 
 ## Run it
 
-Run npm install, then npm run dev. Open the local URL printed by Vite. Use a desktop browser with WebGL support.
+Run npm install, then npm run dev. Open the local URL printed by Vite. The game tries WebGPU and falls back to WebGL 2. Use ?renderer=webgl to test WebGL 2 or ?renderer=legacy for the original WebGL renderer.
+
+Choose **Japan Free Roam** to drive through Hoshikawa City, Mizuno Farmlands, Shiosai Coast and Kitsune Mountain Pass. Press **M** for the map, then click a road to set a GPS destination. The map also offers weather controls. The two original races remain available.
 
 ## Controls
 
@@ -15,10 +17,19 @@ Run npm install, then npm run dev. Open the local URL printed by Vite. Use a des
 - Q / E: shift up / down
 - R: reset to the road
 - Esc: pause or resume
+- M: open or close the free-roam map
+- Drag the view to orbit and use the mouse wheel to change camera distance in free roam
+- A standard gamepad supports triggers, the left stick, shoulder shifts, handbrake and pause
 
 Choose Night District for the city circuit or Pine Ridge for the backroads. Each race is three laps against three computer cars. The graphics menu offers Balanced and Performance settings.
 
 Choose your car in the main menu. The GR GT retains its 450 km/h top speed and seven gears. The Civic has a 225 km/h top speed, half the acceleration and six gears. The grid contains two GR GTs and one Civic. Your car selection is saved in the browser.
+
+## World editor
+
+Run npm run editor to open the local road editor. Select or drag junctions and control points, connect nodes, adjust elevations and road widths, and use Drive preview to inspect a road. Undo, redo, JSON import and download are available.
+
+To apply an edited world, replace src/world/japan.json with the downloaded JSON, then run npm run validate:world and npm run build. The editor stays outside the production game bundle. See [world notes](docs/world.md) for details.
 
 Run `npm test` to check the car profiles and manual shifting.
 
@@ -33,3 +44,5 @@ The Toyota GR GT USDZ is from Sketchfab. Its embedded metadata credits JUSTGAME 
 The Civic startup sound uses a trimmed excerpt of [Honda Engine Start and Rev by thepodcastdoctor](https://freesound.org/people/thepodcastdoctor/sounds/487553/), released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). It is a 2012 Civic recording. The Type R-inspired running engine sound is synthesized.
 
 The Pine Ridge tree is [Low Poly Tree - Game-Ready by spring](https://sketchfab.com/3d-models/low-poly-tree-game-ready-free-download-430f1d7b0d2748888a67539c18626eb9) on Sketchfab. It is used under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The open-world vegetation uses selected meshes from [Low Poly Nature Pack by Mister Cheese](https://sketchfab.com/3d-models/low-poly-nature-pack-1000-game-assets-26f3a37829f74e4a964e35aa4a2d1195), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Runtime changes include scaling, instancing and simplified tree detail levels. Asset credits are also in [the asset manifest](public/world/assets.json).

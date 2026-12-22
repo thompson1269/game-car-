@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "worldSource": "src/world/japan.json",
+  "assets": [
+    {
+      "id": "nature-pack",
+      "path": "/models/nature-pack-selected.glb",
+      "creator": "Mister Cheese",
+      "source": "https://sketchfab.com/3d-models/low-poly-nature-pack-1000-game-assets-26f3a37829f74e4a964e35aa4a2d1195",
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "bounds": "Normalized at runtime to 9 m pine, 7.5 m blossom and 0.65 m grass heights",
+      "detailLevels": ["source", "vertex-clustered", "procedural"],
+      "modifications": "Selected meshes from the supplied pack. The open world normalizes, instances and clusters tree vertices for distant detail."
+    },
+    {
+      "id": "toyota-gr-gt",
+      "path": "/models/Toyota_GR_GT.usdz",
+      "creator": "JUSTGAME",
+      "source": "Sketchfab, embedded USDZ metadata",
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "bounds": "Normalized to vehicle scale at runtime",
+      "detailLevels": ["source", "fallback"],
+      "modifications": "Normalized and optionally recolored at runtime"
+    },
+    {
+      "id": "honda-civic",
+      "path": "/models/Honda_Civic.glb",
+      "creator": "ItsDiyor",
+      "source": "https://sketchfab.com/3d-models/honda-civic-81317a396a1947d48fa17d1c1cb20108",
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "bounds": "Normalized to vehicle scale at runtime",
+      "detailLevels": ["source"],
+      "modifications": "Showroom removed, textures resized and geometry Meshopt-compressed"
+    },
+    {
+      "id": "pine-tree",
+      "path": "/models/sketchfab-pine-tree.glb",
+      "creator": "spring",
+      "source": "https://sketchfab.com/3d-models/low-poly-tree-game-ready-free-download-430f1d7b0d2748888a67539c18626eb9",
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "bounds": "Normalized by the legacy race renderer",
+      "detailLevels": ["source"],
+      "modifications": "Scaled for the race environment"
+    }
+  ]
+}

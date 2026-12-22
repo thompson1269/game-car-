@@ -4,7 +4,9 @@ import { createServer } from "vite";
 
 const server = await createServer({
   appType: "custom",
-  server: { middlewareMode: true, hmr: false },
+  server: { middlewareMode: true, hmr: false, ws: false },
+  configFile: false,
+  optimizeDeps: { noDiscovery: true, include: [] },
   logLevel: "error",
 });
 after(() => server.close());

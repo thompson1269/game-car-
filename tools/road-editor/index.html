@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Apex Road Editor</title>
+  </head>
+  <body>
+    <header>
+      <div><small>APEX TOOLS</small><h1>Road editor</h1></div>
+      <nav>
+        <button id="undo">Undo</button><button id="redo">Redo</button>
+        <button id="import">Import JSON</button><button id="export" class="primary">Download JSON</button>
+        <input id="file" type="file" accept=".json,application/json" hidden />
+      </nav>
+    </header>
+    <main>
+      <section class="views">
+        <article><div class="view-title"><strong>Road map</strong><span>Drag points to move them</span></div><canvas id="plan"></canvas></article>
+        <article><div class="view-title"><strong>Terrain preview</strong><button id="preview">Drive preview</button></div><div id="viewport"></div></article>
+      </section>
+      <aside>
+        <h2>Tools</h2>
+        <div class="tools">
+          <button data-mode="select" class="active">Select</button>
+          <button data-mode="node">Add node</button>
+          <button data-mode="connect">Connect nodes</button>
+        </div>
+        <p id="hint">Select a node, control point or road.</p>
+        <h2>Selection</h2>
+        <div id="selection">Nothing selected</div>
+        <h2>Validation</h2>
+        <p id="summary"></p>
+        <div id="warnings"></div>
+      </aside>
+    </main>
+    <script type="module" src="./editor.ts"></script>
+  </body>
+</html>
