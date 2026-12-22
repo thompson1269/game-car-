@@ -638,7 +638,7 @@ function addNatureScatter(group: THREE.Group, curve: THREE.CatmullRomCurve3, kin
   const random = seededRandom(kind === "city" ? 88123 : 71839);
   const placements: NaturePlacement[] = [];
   const treeCount = kind === "city" ? 58 : 156;
-  const grassCount = kind === "city" ? 560 : 900;
+  const grassCount = kind === "city" ? 1500 : 2600;
   const shrubCount = kind === "city" ? 36 : 54;
   const clearance = selectedTrack.roadWidth / 2 + 1.8;
 
