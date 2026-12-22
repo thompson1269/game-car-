@@ -4,7 +4,7 @@ import type { GameRenderer } from "../render/renderer";
 import type { Placement } from "./tiles";
 
 export interface NightCityAsset {
-  id: "road" | "tokyo" | "japanese-street" | "skyline";
+  id: "japanese-street" | "skyline";
   root: THREE.Object3D;
 }
 
@@ -33,17 +33,9 @@ export async function loadCityBuildingModel(renderer: GameRenderer): Promise<THR
   return scene;
 }
 
-export async function loadNightCityAssets(renderer: GameRenderer): Promise<NightCityAsset[]> {
+export async function loadNightCityAssets(): Promise<NightCityAsset[]> {
   const base = "/models/city/";
-  const gltfLoader = await getGltfLoader(renderer);
-  const loadGltf = async (id: "road" | "tokyo", manifestName: string): Promise<NightCityAsset> => {
-    const root = await loadManifestGlb(gltfLoader, base, manifestName);
-    return { id, root };
-  };
-
-  const [road, tokyo, street, skyline] = await Promise.allSettled([
-    loadGltf("road", "city-road"),
-    loadGltf("tokyo", "tokyo-city"),
+  const [street, skyline] = await Promise.allSettled([
     (async () => {
       const { USDLoader } = await import("three/addons/loaders/USDLoader.js");
       return { id: "japanese-street" as const, root: await new USDLoader().loadAsync(base + "japanese-night-street.usdz") };
@@ -65,7 +57,7 @@ export async function loadNightCityAssets(renderer: GameRenderer): Promise<Night
     })(),
   ]);
   const assets: NightCityAsset[] = [];
-  for (const result of [road, tokyo, street, skyline]) {
+  for (const result of [street, skyline]) {
     if (result.status === "fulfilled") assets.push(result.value);
     else console.warn("A Night District city asset failed to load.", result.reason);
   }
@@ -76,7 +68,6 @@ export function addCityBuildingInstances(
   group: THREE.Group,
   template: THREE.Object3D,
   placements: readonly Placement[],
-  castShadow: boolean,
 ): void {
   if (placements.length === 0) return;
   template.updateMatrixWorld(true);
@@ -95,8 +86,8 @@ export function addCityBuildingInstances(
     model.position.set(-center.x, -bounds.min.y, -center.z);
     model.traverse((object) => {
       if (!(object instanceof THREE.Mesh || object instanceof THREE.InstancedMesh)) return;
-      object.castShadow = castShadow;
-      object.receiveShadow = true;
+      object.castShadow = false;
+      object.receiveShadow = false;
       object.userData.sharedCityAsset = true;
     });
     wrapper.add(model);
@@ -110,10 +101,8 @@ export function addNightCitySetPieces(
   assets: readonly NightCityAsset[],
 ): void {
   const targetById: Record<NightCityAsset["id"], { t: number; side: number; offset: number; span: number }> = {
-    tokyo: { t: 0.22, side: 1, offset: 520, span: 220 },
     skyline: { t: 0.73, side: -1, offset: 410, span: 240 },
     "japanese-street": { t: 0.48, side: 1, offset: 145, span: 115 },
-    road: { t: 0.91, side: -1, offset: 270, span: 100 },
   };
 
   for (const asset of assets) {
@@ -128,7 +117,7 @@ export function addNightCitySetPieces(
     const tangent = curve.getTangentAt(target.t).normalize();
     const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
     const position = point.addScaledVector(side, target.side * target.offset);
-    const yaw = Math.atan2(tangent.x, tangent.z) + (asset.id === "tokyo" || asset.id === "skyline" ? Math.PI / 2 : 0);
+    const yaw = Math.atan2(tangent.x, tangent.z) + (asset.id === "skyline" ? Math.PI / 2 : 0);
     const wrapper = new THREE.Group();
     wrapper.name = `city-setpiece-${asset.id}`;
     wrapper.position.set(position.x, 0, position.z);

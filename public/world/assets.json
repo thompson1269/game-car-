@@ -36,8 +36,8 @@
       "creator": "mamont nikita",
       "source": "https://sketchfab.com/3d-models/road-1c5c2dc9995c437882eb7da6d25156ba",
       "license": "https://creativecommons.org/licenses/by/4.0/",
-      "detailLevels": ["static Night District set piece"],
-      "modifications": "Placed beside the race route; Meshopt geometry compression, a requested 28% simplification target, and textures capped at 2048px in WebP."
+      "detailLevels": ["prepared asset, omitted from live race render for frame rate"],
+      "modifications": "Meshopt geometry compression and textures capped at 2048px in WebP; the existing race route stays drivable without this 613k-triangle duplicate."
     },
     {
       "id": "tokyo-city",
@@ -45,8 +45,8 @@
       "creator": "abhayexe",
       "source": "https://sketchfab.com/3d-models/tokyo-scene-gameready-69f46107fc754935b12042625d80f43e",
       "license": "https://sketchfab.com/licenses",
-      "detailLevels": ["distant Night District backdrop"],
-      "modifications": "Meshopt geometry compression, a requested 16% simplification target, and textures capped at 2048px in WebP."
+      "detailLevels": ["prepared asset, omitted from live race render for frame rate"],
+      "modifications": "Meshopt geometry compression and textures capped at 2048px in WebP; this 520k-triangle scene is excluded from the default race render."
     },
     {
       "id": "japanese-night-street",

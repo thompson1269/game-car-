@@ -723,7 +723,7 @@ export class OpenWorldView {
       }
     }
     instances.finish(group, this.shapes, this.materials, this.shadowsEnabled, this.balanced);
-    if (this.cityBuildingModel) addCityBuildingInstances(group, this.cityBuildingModel, detailedCityBlocks, this.shadowsEnabled);
+    if (this.cityBuildingModel) addCityBuildingInstances(group, this.cityBuildingModel, detailedCityBlocks);
     if (fields.indices.length) {
       const g = geometry(fields);
       g.setAttribute("color", new THREE.Float32BufferAttribute(fieldColors, 3));

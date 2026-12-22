@@ -564,7 +564,7 @@ function addCityEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3): 
         });
       }
     }
-    addCityBuildingInstances(group, cityBuildingModel, placements, getGraphics().shadows);
+    addCityBuildingInstances(group, cityBuildingModel, placements);
   } else {
     const facade = makeFacadeTexture();
     const windows = createWindowEmissionTexture();
@@ -1541,7 +1541,7 @@ async function startRace(trackId: TrackId): Promise<void> {
       if (startLabel) startLabel.textContent = "LOADING CITY";
       showToast("LOADING CITY SCENERY");
       try {
-        activeNightCityAssets = await loadNightCityAssets(renderer);
+        activeNightCityAssets = await loadNightCityAssets();
       } catch (error) {
         console.warn("Night District scene assets failed to load; using the city block fallback.", error);
         activeNightCityAssets = [];
