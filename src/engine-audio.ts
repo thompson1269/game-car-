@@ -64,6 +64,10 @@ export class EngineAudio {
     return typeof AudioContext !== "undefined" && !this.failed;
   }
 
+  get audioContext(): AudioContext | null {
+    return this.graph?.context ?? null;
+  }
+
   start(): void {
     this.active = true;
     this.lastUpdateTime = -Infinity;

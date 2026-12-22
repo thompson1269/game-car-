@@ -65,6 +65,15 @@
               </select>
             </label>
           </div>
+          <div class="music-controls" role="group" aria-label="Music settings">
+            <button class="music-toggle" data-music-toggle type="button" aria-label="Music" aria-pressed="true">Music on</button>
+            <label class="music-volume">
+              <span>VOLUME</span>
+              <input data-music-volume type="range" min="0" max="100" value="30" aria-label="Music volume" />
+              <output data-music-value>30%</output>
+            </label>
+            <span class="music-status" data-music-status hidden>Music unavailable</span>
+          </div>
         </section>
 
         <footer class="menu-footer">
@@ -138,6 +147,15 @@
             <button id="menu-button" class="secondary-button" type="button">CHANGE RACE</button>
           </div>
           <label class="quality-picker modal-quality"><span>GRAPHICS</span><select id="pause-quality-select" aria-label="Graphics quality"><option value="balanced">Balanced</option><option value="performance">Performance</option></select></label>
+          <div class="music-controls" role="group" aria-label="Music settings">
+            <button class="music-toggle" data-music-toggle type="button" aria-label="Music" aria-pressed="true">Music on</button>
+            <label class="music-volume">
+              <span>VOLUME</span>
+              <input data-music-volume type="range" min="0" max="100" value="30" aria-label="Music volume" />
+              <output data-music-value>30%</output>
+            </label>
+            <span class="music-status" data-music-status hidden>Music unavailable</span>
+          </div>
         </div>
       </div>
 

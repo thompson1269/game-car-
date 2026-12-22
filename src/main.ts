@@ -2,6 +2,7 @@ import * as THREE from "three";
 import "./style.css";
 import { Drivetrain } from "./drivetrain";
 import { EngineAudio } from "./engine-audio";
+import { MusicPlayer } from "./music-player";
 
 type TrackId = "city" | "backroads";
 type ScreenState = "menu" | "race" | "paused" | "finish";
@@ -141,6 +142,7 @@ const revShiftLights = Array.from(document.querySelectorAll<HTMLElement>(".rev-s
 const soundButton = document.querySelector<HTMLButtonElement>("#sound-button")!;
 const drivetrain = new Drivetrain();
 const engineAudio = new EngineAudio();
+const music = new MusicPlayer();
 const timeReadout = document.querySelector<HTMLElement>("#hud-time")!;
 const lapReadout = document.querySelector<HTMLElement>("#hud-lap")!;
 const positionReadout = document.querySelector<HTMLElement>("#hud-position")!;
@@ -1214,6 +1216,7 @@ function clearVehicles(): void {
 
 function startRace(trackId: TrackId): void {
   engineAudio.start();
+  music.start(trackId, engineAudio.audioContext);
   updateSoundButton();
   drivetrain.reset();
   lastTrackId = trackId;
@@ -1280,6 +1283,7 @@ function restartRace(): void {
 function pauseRace(): void {
   if (currentState !== "race") return;
   currentState = "paused";
+  music.pause();
   engineAudio.stop();
   keys.clear();
   pauseScreen.classList.remove("hidden");
@@ -1289,12 +1293,14 @@ function resumeRace(): void {
   if (currentState !== "paused") return;
   currentState = "race";
   engineAudio.start();
+  music.resume(engineAudio.audioContext);
   pauseScreen.classList.add("hidden");
   keys.clear();
 }
 
 function showMenu(): void {
   currentState = "menu";
+  music.stop();
   engineAudio.stop();
   keys.clear();
   clearVehicles();
@@ -1333,6 +1339,7 @@ function updatePositionReadout(): void {
 
 function finishRace(): void {
   currentState = "finish";
+  music.stop();
   engineAudio.stop();
   keys.clear();
   hud.classList.add("hidden");
@@ -1537,6 +1544,25 @@ function updateSoundButton(): void {
   soundButton.title = !engineAudio.supported ? "Audio unavailable" : engineAudio.muted ? "Unmute engine sound" : "Mute engine sound";
 }
 
+function updateMusicControls(): void {
+  const { volume, muted, status } = music.settings;
+  document.querySelectorAll<HTMLButtonElement>("[data-music-toggle]").forEach((button) => {
+    button.textContent = muted ? "Music off" : "Music on";
+    button.setAttribute("aria-pressed", String(!muted));
+    button.disabled = !engineAudio.supported;
+  });
+  document.querySelectorAll<HTMLInputElement>("[data-music-volume]").forEach((input) => {
+    input.value = String(volume);
+    input.disabled = !engineAudio.supported;
+  });
+  document.querySelectorAll<HTMLOutputElement>("[data-music-value]").forEach((output) => {
+    output.value = `${volume}%`;
+  });
+  document.querySelectorAll<HTMLElement>("[data-music-status]").forEach((label) => {
+    label.hidden = status !== "unavailable";
+  });
+}
+
 function setSelectedTrack(id: TrackId): void {
   document.querySelectorAll<HTMLButtonElement>(".race-card").forEach((card) => {
     card.classList.toggle("selected", card.dataset.track === id);
@@ -1613,6 +1639,18 @@ soundButton.addEventListener("click", (event) => {
   updateSoundButton();
   if (event.detail > 0) soundButton.blur();
 });
+document.querySelectorAll<HTMLButtonElement>("[data-music-toggle]").forEach((button) => {
+  button.addEventListener("click", () => {
+    music.toggleMute();
+    updateMusicControls();
+  });
+});
+document.querySelectorAll<HTMLInputElement>("[data-music-volume]").forEach((input) => {
+  input.addEventListener("input", () => {
+    music.setVolume(Number(input.value));
+    updateMusicControls();
+  });
+});
 document.querySelector<HTMLButtonElement>("#resume-button")!.addEventListener("click", resumeRace);
 document.querySelector<HTMLButtonElement>("#restart-button")!.addEventListener("click", restartRace);
 document.querySelector<HTMLButtonElement>("#menu-button")!.addEventListener("click", showMenu);
@@ -1647,6 +1685,8 @@ document.addEventListener("visibilitychange", () => {
 
 setQuality("balanced");
 updateSoundButton();
+music.onStatusChange = updateMusicControls;
+updateMusicControls();
 buildWorld(trackDefinitions.city);
 loadPlayerModel();
 void loadNatureLibrary();

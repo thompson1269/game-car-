@@ -119,6 +119,15 @@ button { color: inherit; }
   cursor: pointer;
 }
 .quality-picker select option { color: #f2f4ec; background: #101814; }
+.music-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 14px; color: rgba(239,241,235,.72); font: 9px var(--mono); letter-spacing: .08em; }
+.music-toggle { padding: 6px 9px; border: 1px solid rgba(212,244,102,.4); background: rgba(12,20,13,.55); color: var(--lime); text-transform: uppercase; cursor: pointer; }
+.music-toggle[aria-pressed="false"] { border-color: rgba(239,241,235,.25); color: rgba(239,241,235,.6); }
+.music-volume { display: flex; align-items: center; gap: 7px; }
+.music-volume input { width: 84px; accent-color: var(--lime); cursor: pointer; }
+.music-volume output { min-width: 29px; }
+.music-status { color: #efc37d; }
+.music-controls :focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+.modal-panel .music-controls { margin-top: 15px; }
 .menu-footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(238,240,231,.17); padding-top: 15px; }
 .controls-hint { flex-wrap: wrap; gap: 5px; color: rgba(238,240,231,.55); font: 8px var(--mono); letter-spacing: .08em; }
 .keycap { min-width: 17px; height: 17px; display: grid; place-items: center; border: 1px solid rgba(238,240,231,.26); color: rgba(238,240,231,.88); font: 9px var(--mono); }
