@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#09110e" />
     <meta
       name="description"
-      content="A desktop browser arcade racer featuring the Toyota GR GT."
+      content="A desktop browser arcade racer featuring the Toyota GR GT and Honda Civic."
     />
     <title>APEX — City & Country</title>
   </head>
@@ -16,7 +16,7 @@
 
       <div id="loading" class="loading" aria-live="polite">
         <span class="loading-mark">A</span>
-        <span id="loading-copy">Loading your Toyota GR GT…</span>
+        <span id="loading-copy">Loading your cars…</span>
         <span class="loading-track"><span></span></span>
       </div>
 
@@ -33,12 +33,22 @@
           <p class="eyebrow"><span></span> TWO ROADS. ONE START LINE.</p>
           <h1>Find your<br /><em>line.</em></h1>
           <p class="hero-description">
-            Take the Toyota GR GT through a neon city or leave it all behind on the backroads.
+            Choose your car and race through a neon city or out on the backroads.
           </p>
         </section>
 
         <section class="race-picker" aria-label="Choose a race">
-          <div class="section-label"><span>01</span> SELECT YOUR RACE</div>
+          <div class="section-label"><span>01</span> SELECT YOUR CAR</div>
+          <div class="car-options" role="group" aria-label="Choose your car">
+            <button class="car-card selected" data-car="gr-gt" type="button" aria-pressed="true">
+              <strong>Toyota GR GT</strong><span>450 KM/H · 7 GEARS</span>
+            </button>
+            <button class="car-card" data-car="civic" type="button" aria-pressed="false" disabled>
+              <strong>Honda Civic</strong><span>225 KM/H · 6 GEARS</span>
+            </button>
+          </div>
+          <p id="car-status" class="car-status" aria-live="polite" hidden></p>
+          <div class="section-label race-section-label"><span>02</span> SELECT YOUR RACE</div>
           <div class="race-options">
             <button class="race-card selected" data-track="city" type="button">
               <span class="race-card-index">01 / CIRCUIT</span>
@@ -86,6 +96,7 @@
           <span class="model-credit">
             <span>TOYOTA GR GT <i>·</i> MODEL BY JUSTGAME</span>
             <span>PINE TREE BY SPRING <i>·</i> SKETCHFAB <i>·</i> CC BY 4.0</span>
+            <span><a href="https://sketchfab.com/3d-models/honda-civic-81317a396a1947d48fa17d1c1cb20108" target="_blank" rel="noopener">HONDA CIVIC BY ITSDIYOR</a> <i>·</i> <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></span>
           </span>
         </footer>
       </main>
