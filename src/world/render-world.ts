@@ -143,7 +143,7 @@ class Instances {
     const c = a.clone().add(b).multiplyScalar(0.5);
     this.add("box", material, c.x, c.y, c.z, width, length, width, color, 0, q);
   }
-  finish(group: THREE.Group, shapes: Record<Shape, THREE.BufferGeometry>, materials: Record<string, Material>, shadows: boolean): void {
+  finish(group: THREE.Group, shapes: Record<Shape, THREE.BufferGeometry>, materials: Record<string, Material>, shadows: boolean, grassVisible = shadows): void {
     for (const batch of this.batches.values()) {
       const mesh = new THREE.InstancedMesh(shapes[batch.shape], materials[batch.material], batch.matrices.length);
       batch.matrices.forEach((m, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, batch.colors[i]); });
@@ -152,7 +152,7 @@ class Instances {
       mesh.castShadow = shadows && batch.shape !== "grass" && batch.shape !== "grassModel";
       mesh.userData.worldShadow = batch.shape !== "grass" && batch.shape !== "grassModel";
       mesh.userData.worldGrass = batch.shape === "grass" || batch.shape === "grassModel";
-      if (mesh.userData.worldGrass) mesh.visible = shadows;
+      if (mesh.userData.worldGrass) mesh.visible = grassVisible;
       mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       group.add(mesh);
@@ -185,9 +185,12 @@ export class OpenWorldView {
   private tempColor = new THREE.Color();
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
+  private ambientScale = 1;
+  private shadowsEnabled = true;
   private natureModels = new Set<Shape>();
 
   constructor(private scene: THREE.Scene, private balanced: boolean, natureAssets?: ReadonlyMap<string, THREE.Mesh>) {
+    this.shadowsEnabled = balanced;
     const own = <T extends { dispose(): void }>(v: T): T => { this.resources.add(v); return v; };
     const grass = new THREE.BufferGeometry();
     const gp: number[] = [];
@@ -250,7 +253,7 @@ export class OpenWorldView {
       facadeConcrete: own(new THREE.MeshStandardMaterial({ color: 0xffffff, map: own(facadeTexture(false, 2)), emissive: 0xffdfa6, emissiveMap: emission, emissiveIntensity: 0.18, roughness: 0.84 })),
       paving: own(new THREE.MeshStandardMaterial({ color: 0xffffff, map: paving, roughness: 0.94 })),
       terrain: own(new THREE.MeshStandardMaterial({ vertexColors: true, map: terrainTex, roughness: 1, side: THREE.DoubleSide })),
-      road: own(new THREE.MeshStandardMaterial({ color: 0x777e82, map: asphaltTex, roughness: 0.83, metalness: 0.04, side: THREE.DoubleSide })),
+      road: own(new THREE.MeshStandardMaterial({ color: 0x777e82, map: asphaltTex, roughness: 0.68, metalness: 0.18, side: THREE.DoubleSide })),
       shoulder: own(new THREE.MeshStandardMaterial({ color: 0x98968a, roughness: 0.94, side: THREE.DoubleSide })),
       white: own(new THREE.MeshStandardMaterial({ color: 0xf2eee0, roughness: 0.8, side: THREE.DoubleSide })),
       yellow: own(new THREE.MeshStandardMaterial({ color: 0xf4bf4d, roughness: 0.8, side: THREE.DoubleSide })),
@@ -306,7 +309,7 @@ export class OpenWorldView {
     this.sun.shadow.camera.updateProjectionMatrix();
     this.sun.shadow.bias = -0.00015;
     this.sun.shadow.normalBias = 0.045;
-    this.sun.shadow.radius = 3;
+    this.sun.shadow.radius = 4;
     this.hemi = new THREE.HemisphereLight(0xc7e8ff, 0x62734c, 1.65);
     this.root.add(this.sun, this.sun.target, this.hemi);
     const skyGeometry = own(new THREE.SphereGeometry(1100, 32, 20));
@@ -325,11 +328,12 @@ export class OpenWorldView {
     const waterTex = own(grainTexture(220, 881));
     waterTex.repeat.set(110, 110);
     this.water = new THREE.Mesh(own(new THREE.PlaneGeometry(7000, 7000)), own(new THREE.MeshStandardMaterial({
-      color: 0x398a9d, map: waterTex, roughness: 0.23, metalness: 0.24,
+      color: 0x398a9d, map: waterTex, roughness: 0.19, metalness: 0.42,
     })));
     this.water.rotation.x = -Math.PI / 2;
     this.water.position.y = 0;
     this.water.receiveShadow = true;
+    this.water.userData.reflective = true;
     this.root.add(this.water);
     this.weatherPositions = new Float32Array(700 * 3);
     for (let i = 0; i < 700; i++) {
@@ -492,6 +496,7 @@ export class OpenWorldView {
       if (!b.indices.length) continue;
       const mat = key.split(":")[1];
       const mesh = new THREE.Mesh(own(geometry(b)), this.materials[mat]);
+      mesh.userData.reflective = mat === "road";
       mesh.receiveShadow = true; this.root.add(mesh);
     }
     const disc = own(new THREE.CylinderGeometry(1, 1, 0.025, 20));
@@ -504,6 +509,7 @@ export class OpenWorldView {
       o.updateMatrix(); junctions.setMatrixAt(i++, o.matrix);
     }
     junctions.instanceMatrix.needsUpdate = true; junctions.receiveShadow = true;
+    junctions.userData.reflective = true;
     this.root.add(junctions);
     const rails = new THREE.Group();
     roadside.finish(rails, this.shapes, this.materials, false);
@@ -702,7 +708,7 @@ export class OpenWorldView {
         }
       }
     }
-    instances.finish(group, this.shapes, this.materials, this.balanced);
+    instances.finish(group, this.shapes, this.materials, this.shadowsEnabled, this.balanced);
     if (fields.indices.length) {
       const g = geometry(fields);
       g.setAttribute("color", new THREE.Float32BufferAttribute(fieldColors, 3));
@@ -724,11 +730,18 @@ export class OpenWorldView {
 
   setBalanced(balanced: boolean): void {
     this.balanced = balanced;
-    this.sun.castShadow = balanced;
+    this.root.traverse(o => { if (o.userData.worldGrass) o.visible = balanced; });
+  }
+
+  setLighting(ambient: number, shadows: boolean): void {
+    this.ambientScale = ambient;
+    if (this.shadowsEnabled === shadows) return;
+    this.shadowsEnabled = shadows;
+    this.sun.castShadow = shadows;
     this.root.traverse(o => {
       if (!(o instanceof THREE.InstancedMesh)) return;
-      if (o.userData.worldShadow !== undefined) o.castShadow = balanced && o.userData.worldShadow;
-      if (o.userData.worldGrass) o.visible = balanced;
+      if (o.userData.worldShadow !== undefined) o.castShadow = shadows && o.userData.worldShadow;
+      if (o.userData.worldGrass) o.visible = this.balanced;
     });
   }
 
@@ -788,7 +801,7 @@ export class OpenWorldView {
     this.sun.target.position.set(position.x, position.y, position.z);
     this.sun.color.set(daylight > 0.5 ? 0xffedce : 0xffbe8a);
     this.sun.intensity = (1.1 + 2.1 * daylight) * (1 - this.weatherLevel * 0.42);
-    this.hemi.intensity = 0.6 + 1.15 * daylight;
+    this.hemi.intensity = (0.6 + 1.15 * daylight) * this.ambientScale;
     this.tempColor.copy(this.skyColors[1]).lerp(this.skyColors[0], daylight).lerp(this.skyColors[2], this.weatherLevel * 0.65);
     this.scene.background = this.tempColor.clone();
     if (!(this.scene.fog instanceof THREE.Fog)) this.scene.fog = new THREE.Fog(this.tempColor, 190, 1100);
@@ -797,7 +810,8 @@ export class OpenWorldView {
     this.scene.fog.far = 1100 - this.weatherLevel * 420;
     (this.sky.material as THREE.MeshBasicMaterial).color.setScalar(0.56 + 0.44 * daylight);
     const road = this.materials.road as THREE.MeshStandardMaterial;
-    road.roughness = 0.83 - this.weatherLevel * 0.51;
+    road.roughness = 0.68 - this.weatherLevel * 0.46;
+    road.metalness = 0.18 + this.weatherLevel * 0.24;
     this.weatherParticles.position.set(camera.position.x, camera.position.y - 12, camera.position.z);
     const pm = this.weatherParticles.material as THREE.PointsMaterial;
     pm.opacity = this.weatherLevel * (snow ? 0.72 : 0.36);

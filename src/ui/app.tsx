@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
+import { useState } from "react";
 import { useUiState } from "./state";
+import { GraphicsMenu } from "./graphics-menu";
 
 function MusicControls() {
   return <div className="music-controls" role="group" aria-label="Music settings">
@@ -12,22 +14,21 @@ function MusicControls() {
     <span className="music-status" data-music-status hidden>Music unavailable</span>
   </div>;
 }
-function QualityPicker({ paused = false }: { paused?: boolean }) {
-  return <label className={"quality-picker" + (paused ? " modal-quality" : "")}>
-    <span>GRAPHICS</span>
-    <select id={paused ? "pause-quality-select" : "quality-select"} aria-label="Graphics quality" defaultValue="balanced">
-      <option value="balanced">Balanced</option><option value="performance">Performance</option>
-    </select>
-  </label>;
+function QualityPicker({ onOpen }: { onOpen: () => void }) {
+  return <button className="graphics-open" type="button" onClick={onOpen} aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+      <path d="M3 6h18M3 12h18M3 18h18M8 3v6m8 0v6M9 15v6" />
+    </svg><span>GRAPHICS</span><b>↗</b>
+  </button>;
 }
-function Menu() {
+function Menu({ openGraphics }: { openGraphics: () => void }) {
   const ui = useUiState();
   return <main id="menu" className={"menu-screen" + (ui.screen !== "menu" ? " leaving" : "")}>
     <header className="topbar">
       <a className="wordmark" href="#" aria-label="Apex home">
         <span className="wordmark-icon">A</span><span>APEX<span className="wordmark-slash">/</span>DRIVE</span>
       </a>
-      <div className="edition">SINGLE PLAYER <i /> 2026</div>
+      <div className="topbar-actions"><div className="edition">SINGLE PLAYER <i /> 2026</div><QualityPicker onOpen={openGraphics} /></div>
     </header>
     <section className="hero-copy">
       <p className="eyebrow"><span /> JAPAN OPEN WORLD</p>
@@ -60,7 +61,6 @@ function Menu() {
       </div>
       <div className="race-actions">
         <button id="start-button" className="start-button" type="button" disabled={!ui.ready}><span>START RACE</span><b>→</b></button>
-        <QualityPicker />
       </div>
       <MusicControls />
     </section>
@@ -130,7 +130,7 @@ function Hud() {
     </div>
   </section>;
 }
-function Overlays() {
+function Overlays({ openGraphics }: { openGraphics: () => void }) {
   const ui = useUiState();
   const modal = (screen: string) => "modal-screen" + (ui.screen !== screen ? " hidden" : "");
   return <>
@@ -159,7 +159,7 @@ function Overlays() {
           <button id="restart-button" className="secondary-button" type="button">{ui.freeRoam ? "RESTART FREE ROAM" : "RESTART RACE"}</button>
           <button id="menu-button" className="secondary-button" type="button">MAIN MENU</button>
         </div>
-        <QualityPicker paused /><MusicControls />
+        <QualityPicker onOpen={openGraphics} /><MusicControls />
       </div>
     </div>
     <div id="finish-screen" className={modal("finish")}>
@@ -177,7 +177,12 @@ function Overlays() {
     </div>
   </>;
 }
-function App() { return <><Menu /><Hud /><Overlays /></>; }
+function App() {
+  const [graphicsOpen, setGraphicsOpen] = useState(false);
+  const openGraphics = () => setGraphicsOpen(true);
+  return <><Menu openGraphics={openGraphics} /><Hud /><Overlays openGraphics={openGraphics} />
+    {graphicsOpen && <GraphicsMenu onClose={() => setGraphicsOpen(false)} />}</>;
+}
 export function mountUi(): void {
   const root = createRoot(document.getElementById("ui-root")!);
   flushSync(() => root.render(<App />));

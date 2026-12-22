@@ -13,6 +13,9 @@ import { TrafficSystem } from "./traffic/traffic";
 import { createGameRenderer } from "./render/renderer";
 import { getGltfLoader } from "./render/gltf";
 import { PerformanceDisplay } from "./render/performance";
+import { createLightingEnvironment } from "./render/environment-light";
+import { getGraphics, subscribeGraphics, type GraphicsQuality } from "./render/graphics-settings";
+import { createLightingPipeline, type LightingPipeline } from "./render/lighting-pipeline";
 import { mountUi } from "./ui/app";
 import { publishUi } from "./ui/state";
 
@@ -152,8 +155,6 @@ const pauseScreen = document.querySelector<HTMLElement>("#pause-screen")!;
 const finishScreen = document.querySelector<HTMLElement>("#finish-screen")!;
 const startButton = document.querySelector<HTMLButtonElement>("#start-button")!;
 const toast = document.querySelector<HTMLDivElement>("#toast")!;
-const qualitySelect = document.querySelector<HTMLSelectElement>("#quality-select")!;
-const pauseQualitySelect = document.querySelector<HTMLSelectElement>("#pause-quality-select")!;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1500);
@@ -256,9 +257,13 @@ const natureShrubNames = ["shrub_azalea_02", "shrub_azalea_12", "shrub_boxwood_0
 let natureAssetMeshes = new Map<string, THREE.Mesh>();
 let activeNatureRoot: THREE.Group | null = null;
 let activeNaturePlacements: NaturePlacement[] = [];
-let cityEnvironmentMap: THREE.CanvasTexture | null = null;
-let countryEnvironmentMap: THREE.CanvasTexture | null = null;
-let moonriseEnvironmentMap: THREE.CanvasTexture | null = null;
+let cityEnvironmentMap: THREE.DataTexture | null = null;
+let countryEnvironmentMap: THREE.DataTexture | null = null;
+let moonriseEnvironmentMap: THREE.DataTexture | null = null;
+let lightingPipeline: LightingPipeline | null = null;
+let lightingRequest = 0;
+let lightingKey = "";
+let appliedQuality: GraphicsQuality | null = null;
 
 const courseLength = () => currentCurve.getLength();
 
@@ -928,93 +933,24 @@ function addCountryEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3
   }
 }
 
-function createEnvironmentMap(kind: "city" | "country", trackId?: TrackId): THREE.CanvasTexture {
-  const canvasElement = document.createElement("canvas");
-  canvasElement.width = 512;
-  canvasElement.height = 256;
-  const context = canvasElement.getContext("2d");
-  if (!context) throw new Error("Canvas 2D context unavailable");
-  const gradient = context.createLinearGradient(0, 0, 0, canvasElement.height);
-
-  if (kind === "city") {
-    gradient.addColorStop(0, "#07101e");
-    gradient.addColorStop(0.38, "#101f3d");
-    gradient.addColorStop(0.57, "#254565");
-    gradient.addColorStop(0.7, "#121d35");
-    gradient.addColorStop(1, "#050b15");
-  } else if (trackId === "moonrise") {
-    // Pink sunset gradient for Moonrise Valley
-    gradient.addColorStop(0, "#ff9ec9");
-    gradient.addColorStop(0.25, "#ffc4d6");
-    gradient.addColorStop(0.42, "#ffd4b8");
-    gradient.addColorStop(0.58, "#ffb88f");
-    gradient.addColorStop(0.72, "#ff8fa3");
-    gradient.addColorStop(0.85, "#b87aa8");
-    gradient.addColorStop(1, "#6b4968");
-  } else {
-    gradient.addColorStop(0, "#4d7e9a");
-    gradient.addColorStop(0.42, "#a9c6cb");
-    gradient.addColorStop(0.57, "#ebe2c8");
-    gradient.addColorStop(0.7, "#7d9b64");
-    gradient.addColorStop(1, "#23452e");
-  }
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, canvasElement.width, canvasElement.height);
-
-  const random = seededRandom(kind === "city" ? 516 : trackId === "moonrise" ? 1234 : 929);
-
-  // Add clouds
-  for (let index = 0; index < 32; index += 1) {
-    const x = random() * canvasElement.width;
-    const y = 36 + random() * 90;
-    const radius = 18 + random() * 52;
-    const cloud = context.createRadialGradient(x, y, 0, x, y, radius);
-    if (kind === "city") {
-      cloud.addColorStop(0, "rgba(97,194,255,.14)");
-    } else if (trackId === "moonrise") {
-      cloud.addColorStop(0, "rgba(255,200,220,.25)");
-    } else {
-      cloud.addColorStop(0, "rgba(255,255,240,.2)");
-    }
-    cloud.addColorStop(1, "rgba(255,255,255,0)");
-    context.fillStyle = cloud;
-    context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-  }
-
-  if (kind === "city") {
-    for (let index = 0; index < 70; index += 1) {
-      context.globalAlpha = 0.18 + random() * 0.28;
-      context.fillStyle = random() > 0.45 ? "#41d9ff" : "#a56bff";
-      context.fillRect(random() * canvasElement.width, 158 + random() * 62, 2 + random() * 8, 5 + random() * 19);
-    }
-    context.globalAlpha = 1;
-  }
-
-  const texture = new THREE.CanvasTexture(canvasElement);
-  texture.mapping = THREE.EquirectangularReflectionMapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
+function createEnvironmentMap(kind: "city" | "country", trackId?: TrackId): THREE.DataTexture {
+  return createLightingEnvironment(kind === "city" ? "city" : trackId === "moonrise" ? "sunset" : "day");
 }
-
 function addWorldLights(track: TrackDefinition): void {
   if (track.kind === "city") {
     cityEnvironmentMap ??= createEnvironmentMap("city");
     scene.environment = cityEnvironmentMap;
-    scene.environmentIntensity = 1.8;
+    scene.environmentIntensity = 1.8 * getGraphics().ambient;
     renderer.toneMappingExposure = 1.32;
   } else if (track.id === "moonrise") {
     moonriseEnvironmentMap ??= createEnvironmentMap("country", "moonrise");
     scene.environment = moonriseEnvironmentMap;
-    scene.environmentIntensity = 1.4;
+    scene.environmentIntensity = 1.4 * getGraphics().ambient;
     renderer.toneMappingExposure = 1.55;
   } else {
     countryEnvironmentMap ??= createEnvironmentMap("country");
     scene.environment = countryEnvironmentMap;
-    scene.environmentIntensity = 0.96;
+    scene.environmentIntensity = 0.96 * getGraphics().ambient;
     renderer.toneMappingExposure = 1.28;
   }
 
@@ -1027,6 +963,8 @@ function addWorldLights(track: TrackDefinition): void {
     track.kind === "city" ? 1.45 : track.id === "moonrise" ? 1.95 : 1.75,
   );
   hemisphere.name = "environment-hemisphere";
+  hemisphere.userData.baseIntensity = hemisphere.intensity;
+  hemisphere.intensity *= getGraphics().ambient;
   scene.add(hemisphere);
 
   const sun = new THREE.DirectionalLight(
@@ -1042,7 +980,7 @@ function addWorldLights(track: TrackDefinition): void {
     sun.position.set(-85, 125, 56);
   }
 
-  sun.castShadow = quality === "balanced";
+  sun.castShadow = getGraphics().shadows;
   const shadowSize = quality === "balanced" ? 2048 : 1024;
   const shadowSpan = track.kind === "city" ? 205 : track.id === "moonrise" ? 320 : 260;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
@@ -1143,10 +1081,11 @@ function buildWorld(track: TrackDefinition): void {
   const asphalt = new THREE.MeshStandardMaterial({
     map: createAsphaltTexture(),
     color: track.kind === "city" ? 0xb9bdb8 : 0xc1c7bf,
-    roughness: 0.9,
-    metalness: 0.02,
+    roughness: track.kind === "city" ? 0.32 : 0.8,
+    metalness: track.kind === "city" ? 0.22 : 0.06,
   });
   const trackMesh = makeRibbon(currentCurve, track.roadWidth, asphalt, 520, 0);
+  trackMesh.userData.reflective = track.kind === "city";
   trackMesh.position.y = 0.045;
   trackMesh.receiveShadow = true;
   world.add(trackMesh);
@@ -1168,6 +1107,8 @@ function buildWorld(track: TrackDefinition): void {
   camera.lookAt(spawn.x, 1.2, spawn.z);
   camera.far = worldRadius * 2;
   camera.updateProjectionMatrix();
+  refreshSceneShadows();
+  lightingPipeline?.refresh();
 }
 
 function makeFallbackCar(color: number): THREE.Group {
@@ -1393,17 +1334,48 @@ function showToast(message: string): void {
   toastTimer = 2.2;
 }
 
-function setQuality(value: string): void {
-  quality = value === "performance" ? "performance" : "balanced";
-  traffic?.setBalanced(quality === "balanced");
-  openWorldView?.setBalanced(quality === "balanced");
-  qualitySelect.value = quality;
-  pauseQualitySelect.value = quality;
-  renderer.shadowMap.enabled = quality === "balanced";
-  const shadowSize = quality === "balanced" ? 2048 : 1024;
+function refreshSceneShadows(): void {
+  const enabled = getGraphics().shadows;
   for (const child of scene.children) {
+    if (child instanceof THREE.DirectionalLight && child.name === "environment-sun") child.castShadow = enabled;
+  }
+  scene.traverse(child => {
+    if (!(child instanceof THREE.Mesh)) return;
+    child.userData.shadowEligible ??= child.castShadow;
+    child.castShadow = enabled && child.userData.shadowEligible;
+  });
+}
+
+function setLightingStatus(status: "loading" | "active" | "off" | "unavailable"): void {
+  document.documentElement.dataset.lighting = status;
+  window.dispatchEvent(new Event("apex-lighting-status"));
+}
+
+function applyGraphics(): void {
+  const settings = getGraphics();
+  quality = settings.quality === "performance" ? "performance" : "balanced";
+  if (settings.quality !== appliedQuality) {
+    traffic?.setBalanced(quality === "balanced" && settings.shadows);
+    openWorldView?.setBalanced(quality === "balanced");
+    appliedQuality = settings.quality;
+    baseRenderScale = Math.min(window.devicePixelRatio || 1,
+      settings.quality === "cinematic" ? 1.35 : settings.quality === "balanced" ? 1 : 0.85);
+    renderScale = baseRenderScale;
+    performanceCheckElapsed = 0;
+    renderer.setPixelRatio(renderScale);
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    lightingPipeline?.resize();
+  }
+  renderer.shadowMap.enabled = settings.shadows;
+  refreshSceneShadows();
+  openWorldView?.setLighting(settings.ambient, settings.shadows);
+  scene.environmentIntensity = (openWorldView ? 1.05 : selectedTrack.kind === "city" ? 1.8 : selectedTrack.id === "moonrise" ? 1.4 : 0.96) * settings.ambient;
+  const shadowSize = settings.quality === "cinematic" ? 2048 : 1024;
+  for (const child of scene.children) {
+    if (child instanceof THREE.HemisphereLight && child.name === "environment-hemisphere")
+      child.intensity = (child.userData.baseIntensity ?? 1) * settings.ambient;
     if (!(child instanceof THREE.DirectionalLight) || child.name !== "environment-sun") continue;
-    child.castShadow = quality === "balanced";
+    child.castShadow = settings.shadows;
     if (child.shadow.mapSize.width !== shadowSize || child.shadow.mapSize.height !== shadowSize) {
       child.shadow.map?.dispose();
       child.shadow.map = null;
@@ -1411,11 +1383,23 @@ function setQuality(value: string): void {
       child.shadow.needsUpdate = true;
     }
   }
-  baseRenderScale = Math.min(window.devicePixelRatio || 1, quality === "balanced" ? 1.25 : 0.92);
-  renderScale = baseRenderScale;
-  performanceCheckElapsed = 0;
-  renderer.setPixelRatio(renderScale);
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  const key = settings.rtx ? [settings.quality, settings.reflections, settings.bloom].join(":") : "off";
+  if (key === lightingKey) return;
+  lightingKey = key;
+  const request = ++lightingRequest;
+  lightingPipeline?.dispose();
+  lightingPipeline = null;
+  setLightingStatus(settings.rtx ? "loading" : "off");
+  if (!settings.rtx) return;
+  void createLightingPipeline(renderer, scene, camera, settings).then(pipeline => {
+    if (request !== lightingRequest) { pipeline.dispose(); return; }
+    lightingPipeline = pipeline;
+    setLightingStatus("active");
+  }).catch(error => {
+    if (request !== lightingRequest) return;
+    console.warn("Screen-space lighting could not start. Using standard lighting.", error);
+    setLightingStatus("unavailable");
+  });
 }
 
 function clearVehicles(): void {
@@ -1449,12 +1433,14 @@ function buildMenuWorld(): void {
   clearWorld();
   countryEnvironmentMap ??= createEnvironmentMap("country");
   scene.environment = countryEnvironmentMap;
-  scene.environmentIntensity = 1.05;
+  scene.environmentIntensity = 1.05 * getGraphics().ambient;
   renderer.toneMappingExposure = 1.12;
   openWorldView = new OpenWorldView(scene, quality === "balanced", natureAssetMeshes);
+  openWorldView.setLighting(getGraphics().ambient, getGraphics().shadows);
   mapDisplay ??= new MapDisplay();
   menuWorldPreview = true;
   refreshPreviewCar();
+  lightingPipeline?.refresh();
   camera.far = 2200; camera.updateProjectionMatrix();
 }
 
@@ -1535,13 +1521,15 @@ function startFreeRoam(): void {
   drivetrain.reset(cars[selectedCar]);
   countryEnvironmentMap ??= createEnvironmentMap("country");
   scene.environment = countryEnvironmentMap;
-  scene.environmentIntensity = 1.05;
+  scene.environmentIntensity = 1.05 * getGraphics().ambient;
   renderer.toneMappingExposure = 1.12;
   openWorldView ??= new OpenWorldView(scene, quality === "balanced", natureAssetMeshes);
+  openWorldView.setLighting(getGraphics().ambient, getGraphics().shadows);
   const weather = document.querySelector<HTMLSelectElement>("#weather-select")!.value;
   if (weather === "auto" || weather === "clear" || weather === "rain" || weather === "snow") openWorldView.setWeather(weather);
-  traffic = new TrafficSystem(worldModel, quality === "balanced", engineAudio.audioContext);
+  traffic = new TrafficSystem(worldModel, quality === "balanced" && getGraphics().shadows, engineAudio.audioContext);
   scene.add(traffic.root);
+  lightingPipeline?.refresh();
   const road = worldModel.roads.find(r => r.edge.id === "S0_2-S1_2") ?? worldModel.roads[0];
   const spawn = roadPoint(road, 24);
   const yaw = Math.atan2(spawn.dx, spawn.dz);
@@ -2020,9 +2008,11 @@ function renderFrame(): void {
     if (averageFrame > 1 / 48 && renderScale > 0.76) {
       renderScale = Math.max(0.76, renderScale - 0.12);
       renderer.setPixelRatio(renderScale);
+      lightingPipeline?.resize();
     } else if (averageFrame < 1 / 58 && renderScale < baseRenderScale) {
       renderScale = Math.min(baseRenderScale, renderScale + 0.04);
       renderer.setPixelRatio(renderScale);
+      lightingPipeline?.resize();
     }
   }
   if (currentState === "race" && player) {
@@ -2068,7 +2058,16 @@ function renderFrame(): void {
     traffic.render();
     traffic.updateAudio(player.root.position.x, player.root.position.z, player.yaw);
   }
-  renderer.render(scene, camera);
+  if (lightingPipeline) {
+    try { lightingPipeline.render(); }
+    catch (error) {
+      console.warn("Screen-space lighting failed. Using standard lighting.", error);
+      lightingPipeline.dispose();
+      lightingPipeline = null;
+      setLightingStatus("unavailable");
+      renderer.render(scene, camera);
+    }
+  } else renderer.render(scene, camera);
   performanceDisplay?.record(rawDelta, performance.now() - frameStart, renderer, scene, openWorldView?.lastTileMs);
 }
 
@@ -2077,6 +2076,7 @@ function handleResize(): void {
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(renderScale);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  lightingPipeline?.resize();
 }
 
 document.querySelectorAll<HTMLButtonElement>(".race-card").forEach((card) => {
@@ -2138,10 +2138,9 @@ document.querySelector<HTMLButtonElement>("#restart-button")!.addEventListener("
 document.querySelector<HTMLButtonElement>("#menu-button")!.addEventListener("click", showMenu);
 document.querySelector<HTMLButtonElement>("#again-button")!.addEventListener("click", restartRace);
 document.querySelector<HTMLButtonElement>("#change-race-button")!.addEventListener("click", showMenu);
-qualitySelect.addEventListener("change", () => setQuality(qualitySelect.value));
-pauseQualitySelect.addEventListener("change", () => setQuality(pauseQualitySelect.value));
 window.addEventListener("resize", handleResize);
 window.addEventListener("keydown", (event) => {
+  if (document.querySelector("dialog[data-graphics-dialog][open]")) return;
   if (event.code === "KeyM" && !event.repeat && freeRoam) {
     event.preventDefault();
     if (currentState === "map") closeMap();
@@ -2174,7 +2173,8 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && currentState === "race") pauseRace();
 });
 
-setQuality("balanced");
+applyGraphics();
+subscribeGraphics(applyGraphics);
 updateSoundButton();
 music.onStatusChange = updateMusicControls;
 updateMusicControls();
