@@ -84,7 +84,16 @@
         <div class="hud-topline">
           <div class="race-label"><span class="hud-dot"></span><span id="hud-track">NIGHT DISTRICT</span></div>
           <div class="race-time"><span>TIME</span><strong id="hud-time">00:00.00</strong></div>
-          <button id="pause-button" class="pause-button" type="button" aria-label="Pause race">Ⅱ</button>
+          <div class="hud-actions">
+            <button id="sound-button" class="pause-button sound-button" type="button" aria-label="Mute engine sound" aria-pressed="false" title="Mute engine sound">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 9h4l5-4v14l-5-4H3z" />
+                <path class="sound-waves" d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" />
+                <path class="sound-slash" d="M15 9l6 6m0-6-6 6" />
+              </svg>
+            </button>
+            <button id="pause-button" class="pause-button" type="button" aria-label="Pause race">Ⅱ</button>
+          </div>
         </div>
         <div class="hud-bottom">
           <div class="race-progress">

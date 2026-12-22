@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import "./style.css";
+import { Drivetrain } from "./drivetrain";
+import { EngineAudio } from "./engine-audio";
 
 type TrackId = "city" | "backroads";
 type ScreenState = "menu" | "race" | "paused" | "finish";
@@ -133,6 +135,9 @@ const rpmArc = document.querySelector<SVGPathElement>("#hud-rpm-arc")!;
 const rpmNeedle = document.querySelector<SVGLineElement>("#hud-rpm-needle")!;
 const revHud = document.querySelector<HTMLElement>("#rev-hud")!;
 const revShiftLights = Array.from(document.querySelectorAll<HTMLElement>(".rev-shift-light"));
+const soundButton = document.querySelector<HTMLButtonElement>("#sound-button")!;
+const drivetrain = new Drivetrain();
+const engineAudio = new EngineAudio();
 const timeReadout = document.querySelector<HTMLElement>("#hud-time")!;
 const lapReadout = document.querySelector<HTMLElement>("#hud-lap")!;
 const positionReadout = document.querySelector<HTMLElement>("#hud-position")!;
@@ -162,7 +167,6 @@ let averageFrame = 1 / 60;
 let renderScale = 1;
 let baseRenderScale = 1;
 let performanceCheckElapsed = 0;
-let engineRpm = 900;
 let routeSamples: THREE.Vector3[] = [];
 let currentWorldGround: THREE.Mesh | null = null;
 const natureTreeNames = ["tree_oak_01", "tree_oak_08", "tree_oak_16", "tree_spruce_03", "tree_spruce_35", "tree_spruce_70", "tree_sakura_03", "tree_sakura_09", "tree_sakura_17"];
@@ -1206,6 +1210,9 @@ function clearVehicles(): void {
 }
 
 function startRace(trackId: TrackId): void {
+  engineAudio.start();
+  updateSoundButton();
+  drivetrain.reset();
   lastTrackId = trackId;
   selectedTrack = trackDefinitions[trackId];
   clearVehicles();
@@ -1239,7 +1246,6 @@ function startRace(trackId: TrackId): void {
   speedReadout.textContent = "000";
   rpmReadout.textContent = "900";
   gearReadout.textContent = "1";
-  engineRpm = 900;
   timeReadout.textContent = "00:00.00";
   progressFill.style.width = "0%";
   pauseScreen.classList.add("hidden");
@@ -1271,6 +1277,7 @@ function restartRace(): void {
 function pauseRace(): void {
   if (currentState !== "race") return;
   currentState = "paused";
+  engineAudio.stop();
   keys.clear();
   pauseScreen.classList.remove("hidden");
 }
@@ -1278,12 +1285,14 @@ function pauseRace(): void {
 function resumeRace(): void {
   if (currentState !== "paused") return;
   currentState = "race";
+  engineAudio.start();
   pauseScreen.classList.add("hidden");
   keys.clear();
 }
 
 function showMenu(): void {
   currentState = "menu";
+  engineAudio.stop();
   keys.clear();
   clearVehicles();
   toast.classList.add("hidden");
@@ -1321,6 +1330,7 @@ function updatePositionReadout(): void {
 
 function finishRace(): void {
   currentState = "finish";
+  engineAudio.stop();
   keys.clear();
   hud.classList.add("hidden");
   finishScreen.classList.remove("hidden");
@@ -1351,6 +1361,7 @@ function nearestPoint(position: THREE.Vector3): { distance: number; t: number; p
 
 function resetPlayer(): void {
   if (!player) return;
+  drivetrain.reset();
   const nearest = nearestPoint(player.root.position);
   const tangent = currentCurve.getTangentAt(nearest.t).normalize();
   player.root.position.copy(nearest.point);
@@ -1476,8 +1487,6 @@ function updateHud(delta: number): void {
   } else {
     raceTime += delta;
   }
-  speedReadout.textContent = String(Math.round(Math.abs(player.speed) * 3.6)).padStart(3, "0");
-  updateRevHud(delta);
   timeReadout.textContent = formatTime(raceTime);
   lapReadout.textContent = "LAP " + lap + " / " + selectedTrack.laps;
   updatePositionReadout();
@@ -1489,29 +1498,22 @@ function updateHud(delta: number): void {
   }
 }
 
-function updateRevHud(delta: number): void {
-  if (!player) return;
-  const gearLimits = [56, 94, 143, 198, 260, 333, 450];
-  const speedKmh = Math.abs(player.speed) * 3.6;
-  const detectedGear = gearLimits.findIndex((limit) => speedKmh <= limit);
-  const gearIndex = detectedGear < 0 ? gearLimits.length - 1 : detectedGear;
-  const gearEnd = gearLimits[gearIndex] ?? gearLimits[gearLimits.length - 1];
-  const gearStart = gearIndex === 0 ? 0 : gearLimits[gearIndex - 1] * 0.72;
-  const gearProgress = THREE.MathUtils.clamp((speedKmh - gearStart) / Math.max(1, gearEnd - gearStart), 0, 1);
-  const throttleHeld = keys.has("KeyW") || keys.has("ArrowUp");
-  const throttleRevs = throttleHeld ? (1 - gearProgress) * 850 : 0;
-  const targetRpm = THREE.MathUtils.clamp(900 + gearProgress * 5900 + throttleRevs, 900, 6800);
-  engineRpm = THREE.MathUtils.damp(engineRpm, targetRpm, throttleHeld ? 11 : 7, delta);
-
-  const rpmRatio = THREE.MathUtils.clamp((engineRpm - 900) / 5900, 0, 1);
-  rpmReadout.textContent = (Math.round(engineRpm / 100) * 100).toLocaleString("en-US");
-  gearReadout.textContent = player.speed < -0.3 ? "R" : String(gearIndex + 1);
+function updateRevHud(): void {
+  const rpmRatio = THREE.MathUtils.clamp((drivetrain.rpm - 900) / 5900, 0, 1);
+  rpmReadout.textContent = (Math.round(drivetrain.rpm / 100) * 100).toLocaleString("en-US");
+  gearReadout.textContent = drivetrain.gear < 0 ? "R" : String(drivetrain.gear);
   rpmArc.style.strokeDashoffset = String(191.64 * (1 - rpmRatio));
   rpmNeedle.style.transform = "rotate(" + (-90 + rpmRatio * 180) + "deg)";
-  revHud.setAttribute("aria-label", Math.round(engineRpm) + " RPM, gear " + gearReadout.textContent);
+  revHud.setAttribute("aria-label", Math.round(drivetrain.rpm) + " RPM, gear " + gearReadout.textContent);
   revHud.classList.toggle("near-redline", rpmRatio >= 0.88);
   const lightsOn = Math.round(rpmRatio * revShiftLights.length);
   revShiftLights.forEach((light, index) => light.classList.toggle("lit", index < lightsOn));
+}
+
+function updateSoundButton(): void {
+  soundButton.disabled = !engineAudio.supported;
+  soundButton.setAttribute("aria-pressed", String(engineAudio.muted));
+  soundButton.title = !engineAudio.supported ? "Audio unavailable" : engineAudio.muted ? "Unmute engine sound" : "Mute engine sound";
 }
 
 function setSelectedTrack(id: TrackId): void {
@@ -1546,9 +1548,17 @@ function renderFrame(): void {
         const step = Math.min(remaining, 1 / 30);
         updatePlayer(step);
         if (currentState !== "race") break;
+        const throttleHeld = (keys.has("KeyW") || keys.has("ArrowUp")) && !keys.has("KeyS") && !keys.has("ArrowDown");
+        if (drivetrain.update(player.speed, throttleHeld, step)) engineAudio.downshift();
         updateOpponents(step);
         remaining -= step;
       }
+    }
+    if (currentState === "race" && player) {
+      const throttleHeld = raceStarted && (keys.has("KeyW") || keys.has("ArrowUp")) && !keys.has("KeyS") && !keys.has("ArrowDown");
+      speedReadout.textContent = String(Math.round(Math.abs(player.speed) * 3.6)).padStart(3, "0");
+      updateRevHud();
+      engineAudio.update(drivetrain.rpm, throttleHeld, player.speed);
     }
   } else if (currentState === "menu") {
     const previewTarget = new THREE.Vector3(0, 16, 55);
@@ -1577,6 +1587,11 @@ startButton.addEventListener("click", () => {
   if (!startButton.disabled) startRace(selectedTrack.id);
 });
 document.querySelector<HTMLButtonElement>("#pause-button")!.addEventListener("click", pauseRace);
+soundButton.addEventListener("click", (event) => {
+  engineAudio.toggleMute();
+  updateSoundButton();
+  if (event.detail > 0) soundButton.blur();
+});
 document.querySelector<HTMLButtonElement>("#resume-button")!.addEventListener("click", resumeRace);
 document.querySelector<HTMLButtonElement>("#restart-button")!.addEventListener("click", restartRace);
 document.querySelector<HTMLButtonElement>("#menu-button")!.addEventListener("click", showMenu);
@@ -1586,7 +1601,8 @@ qualitySelect.addEventListener("change", () => setQuality(qualitySelect.value));
 pauseQualitySelect.addEventListener("change", () => setQuality(pauseQualitySelect.value));
 window.addEventListener("resize", handleResize);
 window.addEventListener("keydown", (event) => {
-  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code)) event.preventDefault();
+  if (event.code === "Space" && event.target instanceof HTMLElement && event.target.closest("button, select")) return;
+  if (currentState === "race" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code)) event.preventDefault();
   if (event.code === "Escape") {
     if (currentState === "race") pauseRace();
     else if (currentState === "paused") resumeRace();
@@ -1601,6 +1617,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 setQuality("balanced");
+updateSoundButton();
 buildWorld(trackDefinitions.city);
 loadPlayerModel();
 void loadNatureLibrary();

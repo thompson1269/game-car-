@@ -136,6 +136,12 @@ button { color: inherit; }
 .race-time { gap: 10px; margin-left: auto; margin-right: 20px; color: rgba(248,249,244,.64); font: 9px var(--mono); letter-spacing: .08em; }
 .race-time strong { color: #fff; font-weight: 500; font-size: 12px; }
 .pause-button { pointer-events: auto; width: 37px; height: 37px; color: #fff; border: 1px solid rgba(255,255,255,.34); background: rgba(8,14,12,.35); font-size: 15px; cursor: pointer; }
+.hud-actions { display: flex; gap: 8px; }
+.sound-button { display: grid; place-items: center; }
+.sound-button svg { width: 19px; height: 19px; }
+.sound-button .sound-slash, .sound-button[aria-pressed="true"] .sound-waves { display: none; }
+.sound-button[aria-pressed="true"] .sound-slash { display: initial; }
+.sound-button:disabled { opacity: .45; cursor: default; }
 .hud-bottom { position: absolute; left: clamp(22px,4vw,62px); right: clamp(22px,4vw,62px); bottom: 85px; display: flex; align-items: end; justify-content: space-between; }
 .race-progress { width: min(300px, 42vw); }
 .progress-top { justify-content: space-between; color: #fff; font: 10px var(--mono); letter-spacing: .1em; margin-bottom: 8px; }
