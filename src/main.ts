@@ -1366,8 +1366,8 @@ function updatePlayer(delta: number): void {
   const steering = (steerRight ? 1 : 0) - (steerLeft ? 1 : 0);
   const nearest = nearestPoint(player.root.position);
   const onRoad = nearest.distance <= selectedTrack.roadWidth / 2 + 1.25;
-  const topSpeed = handbrake ? 40 : (onRoad ? 84 : 58);
-  if (throttle) player.speed = Math.min(topSpeed, player.speed + delta * (handbrake ? 18 : 36));
+  const topSpeed = handbrake ? 40 : (onRoad ? 125 : 78);
+  if (throttle) player.speed = Math.min(topSpeed, player.speed + delta * (handbrake ? 18 : 52));
   else player.speed *= Math.pow(onRoad ? 0.9992 : 0.997, delta * 60);
   if (brake) {
     if (player.speed > 0.5) player.speed = Math.max(0, player.speed - delta * (handbrake ? 33 : 30));
@@ -1375,12 +1375,12 @@ function updatePlayer(delta: number): void {
   }
   const speedFactor = 0.22 + Math.min(1, Math.abs(player.speed) / 35) * 0.82;
   const steeringSpeedScale = 1 - Math.min(1, Math.abs(player.speed) / 84) * 0.55;
-  const lookAheadDistance = 8 + Math.min(12, Math.abs(player.speed) * 0.14);
+  const lookAheadDistance = 10 + Math.min(32, Math.abs(player.speed) * 0.26);
   const lookAheadT = (nearest.t + lookAheadDistance / courseLength()) % 1;
   const lookAheadPoint = currentCurve.getPointAt(lookAheadT);
   const roadHeading = Math.atan2(lookAheadPoint.x - player.root.position.x, lookAheadPoint.z - player.root.position.z);
   const headingError = Math.atan2(Math.sin(roadHeading - player.yaw), Math.cos(roadHeading - player.yaw));
-  const assistRate = handbrake ? 0.4 : steering === 0 ? 5.4 : 2.1;
+  const assistRate = handbrake ? 0.4 : steering === 0 ? 6.2 : 2.6;
   player.yaw += headingError * Math.min(1, assistRate * delta);
   player.yaw += steering * delta * 1.55 * speedFactor * steeringSpeedScale * (player.speed < -0.3 ? -1 : 1) * (handbrake ? 1.18 : 1);
   if (handbrake && Math.abs(player.speed) > 12 && Math.abs(steering) > 0) {
@@ -1449,13 +1449,14 @@ function updateCamera(delta: number): void {
     return;
   }
   const forward = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
-  desiredCameraPosition.copy(player.root.position).addScaledVector(forward, -11);
-  desiredCameraPosition.y += 5.6;
+  const speedRatio = Math.min(1, Math.abs(player.speed) / 125);
+  desiredCameraPosition.copy(player.root.position).addScaledVector(forward, -11 - speedRatio * 2.2);
+  desiredCameraPosition.y += 5.6 + speedRatio * 0.35;
   camera.position.lerp(desiredCameraPosition, 1 - Math.exp(-delta * 3.7));
-  cameraLookTarget.copy(player.root.position).addScaledVector(forward, 4.4);
+  cameraLookTarget.copy(player.root.position).addScaledVector(forward, 4.4 + speedRatio * 1.8);
   cameraLookTarget.y += 1.4;
   camera.lookAt(cameraLookTarget);
-  camera.fov = THREE.MathUtils.damp(camera.fov, 62 + Math.min(7, Math.abs(player.speed) * 0.085), 2.8, delta);
+  camera.fov = THREE.MathUtils.damp(camera.fov, 62 + Math.min(15, Math.abs(player.speed) * 0.12), 2.8, delta);
   camera.updateProjectionMatrix();
 }
 
