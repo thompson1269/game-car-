@@ -3,6 +3,7 @@ import "./style.css";
 import { Drivetrain } from "./drivetrain";
 import { EngineAudio } from "./engine-audio";
 import { MusicPlayer } from "./music-player";
+import { cars, isCarId, opponentRoster, type CarId } from "./cars";
 
 type TrackId = "city" | "backroads" | "moonrise";
 type ScreenState = "menu" | "race" | "paused" | "finish";
@@ -30,6 +31,7 @@ interface Vehicle {
   yaw: number;
   progress: number;
   color: number;
+  carId: CarId;
   finished: boolean;
 }
 
@@ -179,14 +181,28 @@ const timeReadout = document.querySelector<HTMLElement>("#hud-time")!;
 const lapReadout = document.querySelector<HTMLElement>("#hud-lap")!;
 const positionReadout = document.querySelector<HTMLElement>("#hud-position")!;
 const progressFill = document.querySelector<HTMLElement>("#progress-fill")!;
+const carStatus = document.querySelector<HTMLElement>("#car-status")!;
+
+function readSelectedCar(): CarId {
+  try {
+    const saved = localStorage.getItem("apex-selected-car");
+    if (isCarId(saved)) return saved;
+  } catch {
+    // The default car remains available when storage is blocked.
+  }
+  return "gr-gt";
+}
 
 let quality: Quality = "balanced";
+let selectedCar: CarId = readSelectedCar();
+let carsReady = false;
+let civicLoadFailed = false;
 let currentState: ScreenState = "menu";
 let selectedTrack: TrackDefinition = trackDefinitions.city;
 let currentCurve = new THREE.CatmullRomCurve3(selectedTrack.points, true, "catmullrom", 0.18);
 let player: Vehicle | null = null;
 let opponents: Vehicle[] = [];
-let playerModel: THREE.Group | null = null;
+const carModels: Record<CarId, THREE.Group | null> = { "gr-gt": null, civic: null };
 let fallbackModel = false;
 let raceStarted = false;
 let countdown = 3;
@@ -1182,14 +1198,36 @@ function normalizeModel(model: THREE.Group): THREE.Group {
   return model;
 }
 
-function createCarVisual(color: number, isPlayer: boolean): THREE.Group {
+function normalizeCivicModel(model: THREE.Group): THREE.Group {
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(model);
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  const pivot = new THREE.Group();
+  model.position.sub(new THREE.Vector3(center.x, bounds.min.y, center.z));
+  pivot.add(model);
+  pivot.scale.setScalar(4.9 / Math.max(size.x, size.z));
+  // The supplied model faces -X. Our vehicles face +Z.
+  pivot.rotation.y = Math.PI / 2;
+  model.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      object.castShadow = materials.every((material) => !material.transparent);
+      object.receiveShadow = true;
+    }
+  });
+  return pivot;
+}
+
+function createCarVisual(carId: CarId, color: number, isPlayer: boolean): THREE.Group {
   const visual = new THREE.Group();
-  if (playerModel) {
-    const clone = playerModel.clone(true);
+  const model = carModels[carId];
+  if (model) {
+    const clone = model.clone(true);
     clone.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       const name = object.name.toLowerCase();
-      if (!isPlayer && (name.includes("body") || name.includes("shell") || name.includes("bonnet"))) {
+      if (carId === "gr-gt" && !isPlayer && (name.includes("body") || name.includes("shell") || name.includes("bonnet"))) {
         const source = Array.isArray(object.material) ? object.material : [object.material];
         object.material = source.map((material) => {
           const copy = material.clone();
@@ -1205,9 +1243,9 @@ function createCarVisual(color: number, isPlayer: boolean): THREE.Group {
   return visual;
 }
 
-function createVehicle(color: number, isPlayer: boolean, progress = 0): Vehicle {
+function createVehicle(carId: CarId, color: number, isPlayer: boolean, progress = 0): Vehicle {
   const root = new THREE.Group();
-  const visual = createCarVisual(color, isPlayer);
+  const visual = createCarVisual(carId, color, isPlayer);
   root.add(visual);
   if (isPlayer) {
     for (const x of [-0.62, 0.62]) {
@@ -1219,52 +1257,71 @@ function createVehicle(color: number, isPlayer: boolean, progress = 0): Vehicle 
     }
   }
   world.add(root);
-  return { root, visual, speed: 0, yaw: 0, progress, color, finished: false };
+  return { root, visual, speed: 0, yaw: 0, progress, color, carId, finished: false };
 }
 
-function handleModelLoadFailure(error: unknown): void {
-  console.error("Toyota USDZ failed to load; using a local fallback vehicle.", error);
-  fallbackModel = true;
-  loadingCopy.textContent = "Vehicle ready";
-  startButton.disabled = false;
-  showToast("MODEL LOAD ISSUE — USING A FALLBACK CAR");
-  window.setTimeout(() => loading.classList.add("done"), 800);
+function updateCarPicker(): void {
+  document.querySelectorAll<HTMLButtonElement>("[data-car]").forEach((button) => {
+    const id = button.dataset.car;
+    button.classList.toggle("selected", id === selectedCar);
+    button.setAttribute("aria-pressed", String(id === selectedCar));
+    button.disabled = !carsReady || (id === "civic" && civicLoadFailed);
+  });
+  const message = civicLoadFailed
+    ? "Honda Civic could not load. Reload to try again."
+    : fallbackModel
+      ? "Toyota model unavailable. A fallback vehicle is active."
+      : selectedCar === "civic" ? "Supplied Civic sedan · Type R–inspired tuning" : "";
+  carStatus.textContent = message;
+  carStatus.hidden = !message;
 }
 
-async function loadPlayerModel(): Promise<void> {
+function selectCar(id: CarId): void {
+  if (!carsReady || (id === "civic" && civicLoadFailed)) return;
+  selectedCar = id;
   try {
-    const { USDLoader } = await import("three/addons/loaders/USDLoader.js");
-    const loader = new USDLoader();
-    loader.load(
-      "/models/Toyota_GR_GT.usdz",
-      (loaded) => {
-      playerModel = normalizeModel(loaded);
-      fallbackModel = false;
-      loadingCopy.textContent = "Toyota GR GT ready";
-      startButton.disabled = false;
-      window.setTimeout(() => loading.classList.add("done"), 320);
-      if (player) {
-        const previous = player.visual;
-        const replacement = createCarVisual(0xdce8e2, true);
-        player.root.remove(previous);
-        player.visual = replacement;
-        player.root.add(replacement);
-        opponents.forEach((opponent, index) => {
-          const oldVisual = opponent.visual;
-          const newVisual = createCarVisual(opponent.color, false);
-          opponent.root.remove(oldVisual);
-          opponent.visual = newVisual;
-          opponent.root.add(newVisual);
-          if (index === 0) newVisual.scale.setScalar(1);
-        });
-      }
-      },
-      undefined,
-      handleModelLoadFailure,
-    );
-  } catch (error) {
-    handleModelLoadFailure(error);
+    localStorage.setItem("apex-selected-car", id);
+  } catch {
+    // The current selection still works without storage.
   }
+  updateCarPicker();
+}
+
+async function loadToyotaModel(): Promise<THREE.Group> {
+  const { USDLoader } = await import("three/addons/loaders/USDLoader.js");
+  const model = await new USDLoader().loadAsync("/models/Toyota_GR_GT.usdz");
+  return normalizeModel(model);
+}
+
+async function loadCivicModel(): Promise<THREE.Group> {
+  const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+    import("three/addons/loaders/GLTFLoader.js"),
+    import("three/addons/libs/meshopt_decoder.module.js"),
+  ]);
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync("/models/Honda_Civic.glb");
+  return normalizeCivicModel(gltf.scene);
+}
+
+async function loadCarModels(): Promise<void> {
+  const [toyota, civic] = await Promise.allSettled([loadToyotaModel(), loadCivicModel()]);
+  if (toyota.status === "fulfilled") {
+    carModels["gr-gt"] = toyota.value;
+  } else {
+    fallbackModel = true;
+    console.warn("Toyota model failed to load; using the fallback vehicle.", toyota.reason);
+  }
+  if (civic.status === "fulfilled") {
+    carModels.civic = civic.value;
+  } else {
+    civicLoadFailed = true;
+    console.warn("Honda Civic model failed to load.", civic.reason);
+    if (selectedCar === "civic") selectedCar = "gr-gt";
+  }
+  carsReady = true;
+  updateCarPicker();
+  loadingCopy.textContent = "Cars ready";
+  startButton.disabled = false;
+  window.setTimeout(() => loading.classList.add("done"), 320);
 }
 
 function formatTime(seconds: number): string {
@@ -1319,10 +1376,12 @@ function clearVehicles(): void {
 }
 
 function startRace(trackId: TrackId): void {
+  engineAudio.setCar(selectedCar);
   engineAudio.start();
+  engineAudio.playIgnition();
   music.start(trackId, engineAudio.audioContext);
   updateSoundButton();
-  drivetrain.reset();
+  drivetrain.reset(cars[selectedCar]);
   lastTrackId = trackId;
   selectedTrack = trackDefinitions[trackId];
   clearVehicles();
@@ -1330,7 +1389,7 @@ function startRace(trackId: TrackId): void {
   const playerPoint = currentCurve.getPointAt(0.018);
   const playerTangent = currentCurve.getTangentAt(0.018).normalize();
   const playerYaw = Math.atan2(playerTangent.x, playerTangent.z);
-  player = createVehicle(0xe6e9e1, true, 0.018);
+  player = createVehicle(selectedCar, 0xe6e9e1, true, 0.018);
   player.root.position.copy(playerPoint);
   player.root.position.y = 0.04;
   player.root.rotation.y = playerYaw;
@@ -1339,7 +1398,8 @@ function startRace(trackId: TrackId): void {
   const colors = [0x79d3c7, 0xe5a94f, 0xd4776a];
   opponents = colors.map((color, index) => {
     const progress = -0.014 * (index + 1);
-    const opponent = createVehicle(color, false, progress);
+    const carId = civicLoadFailed ? "gr-gt" : opponentRoster[index];
+    const opponent = createVehicle(carId, color, false, progress);
     positionOpponent(opponent, index);
     return opponent;
   });
@@ -1354,7 +1414,7 @@ function startRace(trackId: TrackId): void {
   document.querySelector<HTMLElement>("#hud-track")!.textContent = selectedTrack.shortName;
   lapReadout.textContent = "LAP 1 / " + selectedTrack.laps;
   speedReadout.textContent = "000";
-  rpmReadout.textContent = "900";
+  rpmReadout.textContent = String(cars[selectedCar].idleRpm);
   gearReadout.textContent = "1";
   timeReadout.textContent = "00:00.00";
   progressFill.style.width = "0%";
@@ -1364,7 +1424,7 @@ function startRace(trackId: TrackId): void {
   hud.classList.remove("hidden");
   currentState = "race";
   keys.clear();
-  showToast(fallbackModel ? "DRIVE THE GR GT — FALLBACK MODEL ACTIVE" : "TOYOTA GR GT READY");
+  showToast(fallbackModel && selectedCar === "gr-gt" ? "GR GT FALLBACK MODEL ACTIVE" : cars[selectedCar].name.toUpperCase() + " READY");
 }
 
 function positionOpponent(opponent: Vehicle, index: number): void {
@@ -1377,7 +1437,7 @@ function positionOpponent(opponent: Vehicle, index: number): void {
   opponent.root.position.set(point.x, 0.04, point.z);
   opponent.yaw = Math.atan2(tangent.x, tangent.z);
   opponent.root.rotation.y = opponent.yaw;
-  opponent.speed = trackLength * 0.036;
+  opponent.speed = opponent.carId === "civic" ? 0 : trackLength * 0.036;
 }
 
 function restartRace(): void {
@@ -1487,6 +1547,7 @@ function resetPlayer(): void {
 
 function updatePlayer(delta: number): void {
   if (!player) return;
+  const spec = cars[player.carId];
   const throttle = keys.has("KeyW") || keys.has("ArrowUp");
   const brake = keys.has("KeyS") || keys.has("ArrowDown");
   const steerLeft = keys.has("KeyA") || keys.has("ArrowLeft");
@@ -1496,11 +1557,11 @@ function updatePlayer(delta: number): void {
   const steering = (steerLeft ? 1 : 0) - (steerRight ? 1 : 0);
   const nearest = nearestPoint(player.root.position);
   const onRoad = nearest.distance <= selectedTrack.roadWidth / 2 + 1.25;
-  const roadTopSpeed = handbrake ? 40 : (onRoad ? 125 : 78);
+  const roadTopSpeed = (handbrake ? 40 : (onRoad ? 125 : 78)) * spec.speedScale;
   const topSpeed = Math.min(roadTopSpeed, drivetrain.maxForwardSpeed);
   if (throttle) {
     if (player.speed < topSpeed) {
-      const power = handbrake ? 18 : 52 * drivetrain.accelerationScale(player.speed);
+      const power = handbrake ? 18 * spec.acceleration : 52 * drivetrain.accelerationScale(player.speed);
       player.speed = Math.min(topSpeed, player.speed + delta * power);
     } else if (player.speed > topSpeed) {
       const engineBraking = player.speed > drivetrain.maxForwardSpeed
@@ -1517,10 +1578,10 @@ function updatePlayer(delta: number): void {
   }
   if (brake) {
     if (player.speed > 0.5) player.speed = Math.max(0, player.speed - delta * (handbrake ? 33 : 30));
-    else player.speed = Math.max(-12, player.speed - delta * 10);
+    else player.speed = Math.max(-12 * spec.speedScale, player.speed - delta * 10 * spec.acceleration);
   }
-  const speedFactor = 0.22 + Math.min(1, Math.abs(player.speed) / 35) * 0.82;
-  const steeringSpeedScale = 1 - Math.min(1, Math.abs(player.speed) / 125) * 0.38;
+  const speedFactor = 0.22 + Math.min(1, Math.abs(player.speed) / (35 * spec.speedScale)) * 0.82;
+  const steeringSpeedScale = 1 - Math.min(1, Math.abs(player.speed) / (125 * spec.speedScale)) * 0.38;
   const travelDirection = player.speed < -0.3 ? -1 : 1;
   player.yaw += steering * delta * 1.9 * speedFactor * steeringSpeedScale * travelDirection * (handbrake ? 1.18 : 1);
   if (handbrake && Math.abs(player.speed) > 12 && Math.abs(steering) > 0) {
@@ -1567,8 +1628,9 @@ function updateOpponents(delta: number): void {
   const trackLength = courseLength();
   opponents.forEach((opponent, index) => {
     const variation = 0.9 + Math.sin(raceTime * 0.32 + index * 2.1) * 0.045;
-    const baseSpeed = trackLength * (0.0345 + index * 0.00065) * variation;
-    opponent.progress += (baseSpeed / trackLength) * delta * RACE_TRAVEL_SCALE;
+    const baseSpeed = trackLength * (0.0345 + index * 0.00065) * variation * cars[opponent.carId].speedScale;
+    opponent.speed = opponent.carId === "civic" ? Math.min(baseSpeed, opponent.speed + 26 * delta) : baseSpeed;
+    opponent.progress += (opponent.speed / trackLength) * delta * RACE_TRAVEL_SCALE;
     const progress = ((opponent.progress % 1) + 1) % 1;
     const point = currentCurve.getPointAt(progress);
     const tangent = currentCurve.getTangentAt(progress).normalize();
@@ -1631,7 +1693,8 @@ function updateHud(delta: number): void {
 }
 
 function updateRevHud(): void {
-  const rpmRatio = THREE.MathUtils.clamp((drivetrain.rpm - 900) / 5900, 0, 1);
+  const spec = cars[selectedCar];
+  const rpmRatio = THREE.MathUtils.clamp((drivetrain.rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm), 0, 1);
   rpmReadout.textContent = (Math.round(drivetrain.rpm / 100) * 100).toLocaleString("en-US");
   gearReadout.textContent = drivetrain.gear < 0 ? "R" : String(drivetrain.gear);
   rpmArc.style.strokeDashoffset = String(191.64 * (1 - rpmRatio));
@@ -1734,6 +1797,11 @@ function handleResize(): void {
 document.querySelectorAll<HTMLButtonElement>(".race-card").forEach((card) => {
   card.addEventListener("click", () => setSelectedTrack(card.dataset.track as TrackId));
 });
+document.querySelectorAll<HTMLButtonElement>(".car-card").forEach((card) => {
+  card.addEventListener("click", () => {
+    if (isCarId(card.dataset.car)) selectCar(card.dataset.car);
+  });
+});
 startButton.addEventListener("click", () => {
   if (!startButton.disabled) startRace(selectedTrack.id);
 });
@@ -1791,10 +1859,10 @@ setQuality("balanced");
 updateSoundButton();
 music.onStatusChange = updateMusicControls;
 updateMusicControls();
+updateCarPicker();
 buildWorld(trackDefinitions.city);
-loadPlayerModel();
+void loadCarModels();
 void loadNatureLibrary();
 requestAnimationFrame(() => {
-  loading.classList.add("done");
   renderFrame();
 });

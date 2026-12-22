@@ -1,3 +1,5 @@
+import type { CarId } from "./cars";
+
 interface EngineGraph {
   context: AudioContext;
   master: GainNode;
@@ -13,13 +15,12 @@ interface EngineGraph {
   noiseBuffer: AudioBuffer;
 }
 
-// A two-revolution waveform with unequal exhaust pulses gives the V8 a low,
-// uneven burble as well as the four firing pulses per crankshaft revolution.
-function createV8Wave(context: AudioContext): PeriodicWave {
+// Two-revolution waveforms give each engine its own firing pattern and tone.
+function createEngineWave(context: AudioContext, car: CarId): PeriodicWave {
   const harmonics = 96;
   const real = new Float32Array(harmonics + 1);
   const imaginary = new Float32Array(harmonics + 1);
-  const pulseStrengths = [1, 0.74, 0.92, 1, 0.79, 0.97, 0.72, 0.9];
+  const pulseStrengths = car === "civic" ? [1, 0.94, 1, 0.96] : [1, 0.74, 0.92, 1, 0.79, 0.97, 0.72, 0.9];
   for (let harmonic = 1; harmonic <= harmonics; harmonic += 1) {
     let cosine = 0;
     let sine = 0;
@@ -28,7 +29,7 @@ function createV8Wave(context: AudioContext): PeriodicWave {
       cosine += pulseStrengths[pulse] * Math.cos(phase);
       sine += pulseStrengths[pulse] * Math.sin(phase);
     }
-    const envelope = Math.exp(-harmonic / 36);
+    const envelope = Math.exp(-harmonic / (car === "civic" ? 23 : 36));
     const phaseLag = Math.atan(harmonic / 15);
     real[harmonic] = (cosine * Math.cos(phaseLag) - sine * Math.sin(phaseLag)) * envelope;
     imaginary[harmonic] = (sine * Math.cos(phaseLag) + cosine * Math.sin(phaseLag)) * envelope;
@@ -50,6 +51,10 @@ export class EngineAudio {
   private lastPopTime = -Infinity;
   private lastUpdateTime = -Infinity;
   private failed = false;
+  private car: CarId = "gr-gt";
+  private ignitionRequest: Promise<AudioBuffer | null> | null = null;
+  private ignition: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private ignitionGeneration = 0;
   muted = false;
 
   constructor() {
@@ -66,6 +71,52 @@ export class EngineAudio {
 
   get audioContext(): AudioContext | null {
     return this.graph?.context ?? null;
+  }
+
+  setCar(car: CarId): void {
+    this.stopIgnition();
+    if (this.car === car) return;
+    this.car = car;
+    if (this.graph) {
+      this.graph.engine.setPeriodicWave(createEngineWave(this.graph.context, car));
+      this.graph.engine.frequency.setValueAtTime((car === "civic" ? 850 : 900) / 120, this.graph.context.currentTime);
+    }
+  }
+
+  playIgnition(): void {
+    const graph = this.graph;
+    if (!graph || this.car !== "civic" || this.muted || !this.active) return;
+    const generation = ++this.ignitionGeneration;
+    if (!this.ignitionRequest) {
+      this.ignitionRequest = fetch(`${import.meta.env.BASE_URL}audio/civic-start-rev.mp3`)
+        .then((response) => {
+          if (!response.ok) throw new Error("Civic startup audio could not load.");
+          return response.arrayBuffer();
+        })
+        .then((data) => graph.context.decodeAudioData(data))
+        .catch(() => null);
+    }
+    void this.ignitionRequest.then((buffer) => {
+      if (!buffer || generation !== this.ignitionGeneration || !this.active || this.muted || this.car !== "civic") return;
+      const context = graph.context;
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      const start = context.currentTime + 0.01;
+      const duration = Math.min(2.1, buffer.duration);
+      source.buffer = buffer;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(0.55, start + 0.03);
+      gain.gain.setValueAtTime(0.55, start + duration - 0.25);
+      gain.gain.linearRampToValueAtTime(0, start + duration);
+      source.connect(gain).connect(graph.compressor);
+      this.ignition = { source, gain };
+      source.onended = () => {
+        source.disconnect();
+        gain.disconnect();
+        if (this.ignition?.source === source) this.ignition = null;
+      };
+      source.start(start, 0, duration);
+    });
   }
 
   start(): void {
@@ -94,6 +145,7 @@ export class EngineAudio {
 
   stop(): void {
     this.active = false;
+    this.stopIgnition();
     this.setMasterVolume();
     window.clearTimeout(this.suspendTimer);
     this.suspendTimer = window.setTimeout(() => {
@@ -104,6 +156,7 @@ export class EngineAudio {
 
   toggleMute(): void {
     this.muted = !this.muted;
+    if (this.muted) this.stopIgnition();
     try {
       localStorage.setItem("apex-engine-muted", String(this.muted));
     } catch {
@@ -120,17 +173,20 @@ export class EngineAudio {
     if (now - this.lastUpdateTime < 1 / 30) return;
     this.lastUpdateTime = now;
     const load = throttle ? 1 : 0;
-    const revs = Math.max(900, Math.min(6800, rpm));
-    const ratio = (revs - 900) / 5900;
-    const motion = Math.min(1, Math.abs(speed) / 125);
+    const civic = this.car === "civic";
+    const idle = civic ? 850 : 900;
+    const redline = civic ? 7000 : 6800;
+    const revs = Math.max(idle, Math.min(redline, rpm));
+    const ratio = (revs - idle) / (redline - idle);
+    const motion = Math.min(1, Math.abs(speed) / (civic ? 62.5 : 125));
     const smooth = (parameter: AudioParam, value: number, time = 0.045) => parameter.setTargetAtTime(value, now, time);
     smooth(graph.engine.frequency, revs / 120, 0.025);
-    smooth(graph.engineFilter.frequency, 700 + ratio * 3500 + load * 350, 0.06);
-    smooth(graph.engineGain.gain, 0.19 + ratio * 0.12 + load * 0.09);
-    smooth(graph.intakeFilter.frequency, 450 + ratio * 1300);
+    smooth(graph.engineFilter.frequency, civic ? 950 + ratio * 4300 + load * 400 : 700 + ratio * 3500 + load * 350, 0.06);
+    smooth(graph.engineGain.gain, civic ? 0.15 + ratio * 0.13 + load * 0.07 : 0.19 + ratio * 0.12 + load * 0.09);
+    smooth(graph.intakeFilter.frequency, civic ? 650 + ratio * 1700 : 450 + ratio * 1300);
     smooth(graph.intakeGain.gain, 0.012 + ratio * 0.035 + load * ratio * 0.045);
-    smooth(graph.turbo.frequency, 650 + revs * 0.21 + motion * 160, 0.07);
-    smooth(graph.turboGain.gain, 0.001 + load * ratio * 0.035, 0.08);
+    smooth(graph.turbo.frequency, civic ? 900 + revs * 0.27 + motion * 190 : 650 + revs * 0.21 + motion * 160, 0.07);
+    smooth(graph.turboGain.gain, 0.001 + load * ratio * (civic ? 0.045 : 0.035), 0.08);
     smooth(graph.turboNoiseGain.gain, 0.002 + load * ratio * 0.025, 0.08);
   }
 
@@ -151,7 +207,7 @@ export class EngineAudio {
     filter.frequency.exponentialRampToValueAtTime(520, start + 0.13);
     const popGain = context.createGain();
     popGain.gain.setValueAtTime(0.0001, start);
-    popGain.gain.exponentialRampToValueAtTime(0.72, start + 0.003);
+    popGain.gain.exponentialRampToValueAtTime(this.car === "civic" ? 0.28 : 0.72, start + 0.003);
     popGain.gain.exponentialRampToValueAtTime(0.025, start + 0.035);
     popGain.gain.exponentialRampToValueAtTime(0.18, start + 0.045);
     popGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.15);
@@ -180,6 +236,17 @@ export class EngineAudio {
     master.gain.setTargetAtTime(this.active && !this.muted ? 0.45 : 0, now, 0.035);
   }
 
+  private stopIgnition(): void {
+    this.ignitionGeneration += 1;
+    if (!this.ignition || !this.graph) return;
+    const now = this.graph.context.currentTime;
+    const { source, gain } = this.ignition;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0, now, 0.015);
+    try { source.stop(now + 0.07); } catch { /* The sample already ended. */ }
+    this.ignition = null;
+  }
+
   private createGraph(context: AudioContext): EngineGraph {
     const master = context.createGain();
     master.gain.value = 0;
@@ -192,8 +259,8 @@ export class EngineAudio {
     compressor.connect(master).connect(context.destination);
 
     const engine = context.createOscillator();
-    engine.setPeriodicWave(createV8Wave(context));
-    engine.frequency.value = 900 / 120;
+    engine.setPeriodicWave(createEngineWave(context, this.car));
+    engine.frequency.value = (this.car === "civic" ? 850 : 900) / 120;
     const engineFilter = context.createBiquadFilter();
     engineFilter.type = "lowpass";
     engineFilter.Q.value = 0.7;
