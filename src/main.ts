@@ -34,6 +34,10 @@ interface TreePlacement {
   tint: THREE.Color;
 }
 
+interface NaturePlacement extends TreePlacement {
+  assetName: string;
+}
+
 const trackDefinitions: Record<TrackId, TrackDefinition> = {
   city: {
     id: "city",
@@ -154,9 +158,12 @@ let baseRenderScale = 1;
 let performanceCheckElapsed = 0;
 let routeSamples: THREE.Vector3[] = [];
 let currentWorldGround: THREE.Mesh | null = null;
-let pineTreeAsset: THREE.Group | null = null;
-let activeCountryTreeRoot: THREE.Group | null = null;
-let activeCountryTreePlacements: TreePlacement[] = [];
+const natureTreeNames = ["tree_oak_01", "tree_oak_08", "tree_oak_16", "tree_spruce_03", "tree_spruce_35", "tree_spruce_70", "tree_sakura_03", "tree_sakura_09", "tree_sakura_17"];
+const natureGrassNames = ["grass_meadow_01", "grass_meadow_09", "grass_meadow_19", "grass_dry_02", "grass_dry_12", "grass_dry_20", "grass_reed_01", "grass_reed_32", "grass_reed_71"];
+const natureShrubNames = ["shrub_azalea_02", "shrub_azalea_12", "shrub_boxwood_03", "shrub_boxwood_15", "shrub_juniper_02", "shrub_juniper_14"];
+let natureAssetMeshes = new Map<string, THREE.Mesh>();
+let activeNatureRoot: THREE.Group | null = null;
+let activeNaturePlacements: NaturePlacement[] = [];
 let cityEnvironmentMap: THREE.CanvasTexture | null = null;
 let countryEnvironmentMap: THREE.CanvasTexture | null = null;
 
@@ -511,32 +518,7 @@ function addCityEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3): 
   sidewalks.castShadow = true;
   sidewalks.receiveShadow = true;
   group.add(sidewalks);
-}
-
-function createGrassTuftGeometry(): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const indices: number[] = [];
-  const bladeAngles = [0, Math.PI / 3, (Math.PI * 2) / 3];
-  for (const angle of bladeAngles) {
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    const points = [
-      [-0.12, 0, 0],
-      [0.12, 0, 0],
-      [0.08, 0.58, 0],
-      [0.025, 1.12, 0],
-    ];
-    const base = positions.length / 3;
-    for (const [x, y, z] of points) {
-      positions.push(x * cos + z * sin, y, -x * sin + z * cos);
-    }
-    indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
+  addNatureScatter(group, curve, "city");
 }
 
 function disposeGroupChildren(group: THREE.Group): void {
@@ -552,49 +534,6 @@ function disposeGroupChildren(group: THREE.Group): void {
     });
     group.remove(child);
   }
-}
-
-function addRoadsideGrass(group: THREE.Group, random: () => number): void {
-  const tuftCount = 1500;
-  const tufts = new THREE.InstancedMesh(
-    createGrassTuftGeometry(),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.96 }),
-    tuftCount,
-  );
-  let placed = 0;
-  let attempts = 0;
-  const roadClearanceSquared = (selectedTrack.roadWidth / 2 + 1.6) ** 2;
-  while (placed < tuftCount && attempts < tuftCount * 8) {
-    attempts += 1;
-    const t = random();
-    const point = currentCurve.getPointAt(t);
-    const tangent = currentCurve.getTangentAt(t).normalize();
-    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
-    const sign = random() > 0.5 ? 1 : -1;
-    const offset = 9 + random() * 48;
-    const position = point.clone().addScaledVector(side, sign * offset);
-    let closestDistanceSquared = Infinity;
-    for (const roadPoint of routeSamples) {
-      const dx = position.x - roadPoint.x;
-      const dz = position.z - roadPoint.z;
-      closestDistanceSquared = Math.min(closestDistanceSquared, dx * dx + dz * dz);
-    }
-    if (closestDistanceSquared < roadClearanceSquared) continue;
-    reusableObject.position.set(position.x, -0.41, position.z);
-    reusableObject.rotation.set(0, random() * Math.PI * 2, 0);
-    const width = 0.65 + random() * 1.15;
-    reusableObject.scale.set(width, 0.42 + random() * 0.78, width);
-    reusableObject.updateMatrix();
-    tufts.setMatrixAt(placed, reusableObject.matrix);
-    tufts.setColorAt(placed, new THREE.Color().setHSL(0.285 + random() * 0.09, 0.45 + random() * 0.24, 0.24 + random() * 0.15));
-    placed += 1;
-  }
-  tufts.count = placed;
-  tufts.instanceMatrix.needsUpdate = true;
-  if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
-  tufts.castShadow = false;
-  tufts.receiveShadow = false;
-  group.add(tufts);
 }
 
 function populateProceduralTrees(root: THREE.Group, placements: TreePlacement[]): void {
@@ -640,102 +579,125 @@ function populateProceduralTrees(root: THREE.Group, placements: TreePlacement[])
   root.add(trunk, canopy, canopyLight);
 }
 
-function populateSketchfabTrees(root: THREE.Group, placements: TreePlacement[]): void {
-  if (!pineTreeAsset || placements.length === 0) return;
+function populateNaturePack(root: THREE.Group, placements: NaturePlacement[]): void {
   disposeGroupChildren(root);
-  pineTreeAsset.updateMatrixWorld(true);
-  const treeMatrices = placements.map((placement) => {
-    const rotation = new THREE.Quaternion().setFromAxisAngle(yAxis, placement.yaw);
-    return new THREE.Matrix4().compose(
-      new THREE.Vector3(placement.position.x, -0.4, placement.position.z),
-      rotation,
-      new THREE.Vector3(placement.scale, placement.scale, placement.scale),
-    );
-  });
-  pineTreeAsset.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
-    const materials = Array.isArray(object.material)
-      ? object.material.map((material) => material.clone())
-      : object.material.clone();
-    const instances = new THREE.InstancedMesh(object.geometry.clone(), materials, placements.length);
-    for (let index = 0; index < placements.length; index += 1) {
-      instances.setMatrixAt(index, treeMatrices[index].clone().multiply(object.matrixWorld));
-      instances.setColorAt(index, placements[index].tint);
+  if (natureAssetMeshes.size === 0 || placements.length === 0) return;
+
+  const placementsByAsset = new Map<string, NaturePlacement[]>();
+  for (const placement of placements) {
+    const items = placementsByAsset.get(placement.assetName) ?? [];
+    items.push(placement);
+    placementsByAsset.set(placement.assetName, items);
+  }
+
+  for (const [assetName, assetPlacements] of placementsByAsset) {
+    const source = natureAssetMeshes.get(assetName);
+    if (!source) continue;
+    source.updateWorldMatrix(true, false);
+    const geometry = source.geometry.clone();
+    geometry.computeBoundingBox();
+    const modelHeight = Math.max(0.01, geometry.boundingBox?.getSize(new THREE.Vector3()).y ?? 1);
+    const targetHeight = assetName.startsWith("tree_") ? 12.5 : assetName.startsWith("shrub_") ? 2.6 : 1.1;
+    const modelScale = targetHeight / modelHeight;
+    const materials = Array.isArray(source.material)
+      ? source.material.map((material) => material.clone())
+      : source.material.clone();
+    const instances = new THREE.InstancedMesh(geometry, materials, assetPlacements.length);
+    for (let index = 0; index < assetPlacements.length; index += 1) {
+      const placement = assetPlacements[index];
+      const rotation = new THREE.Quaternion().setFromAxisAngle(yAxis, placement.yaw);
+      const scale = modelScale * placement.scale;
+      const matrix = new THREE.Matrix4().compose(
+        new THREE.Vector3(placement.position.x, -0.4, placement.position.z),
+        rotation,
+        new THREE.Vector3(scale, scale, scale),
+      );
+      instances.setMatrixAt(index, matrix.multiply(source.matrixWorld));
+      instances.setColorAt(index, placement.tint);
     }
     instances.instanceMatrix.needsUpdate = true;
     if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
-    instances.castShadow = quality === "balanced";
+    instances.castShadow = assetName.startsWith("tree_") && quality === "balanced";
     instances.receiveShadow = false;
     instances.computeBoundingSphere();
     root.add(instances);
-  });
-}
-
-async function loadCountryTreeModel(): Promise<void> {
-  try {
-    const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
-    const gltf = await new GLTFLoader().loadAsync("/models/sketchfab-pine-tree.glb");
-    const asset = gltf.scene;
-    asset.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(asset);
-    const size = bounds.getSize(new THREE.Vector3());
-    const center = bounds.getCenter(new THREE.Vector3());
-    const modelScale = 12.5 / Math.max(size.y, size.x, size.z, 0.01);
-    asset.scale.setScalar(modelScale);
-    asset.position.set(-center.x * modelScale, -bounds.min.y * modelScale, -center.z * modelScale);
-    asset.updateMatrixWorld(true);
-    pineTreeAsset = asset;
-    if (activeCountryTreeRoot?.parent === world) {
-      populateSketchfabTrees(activeCountryTreeRoot, activeCountryTreePlacements);
-    }
-  } catch (error) {
-    console.warn("Sketchfab pine tree failed to load; using the local tree fallback.", error);
   }
 }
 
-function addCountryEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3): void {
-  const random = seededRandom(48391);
-  const treeCount = 156;
-  const placements: TreePlacement[] = [];
-  let attempts = 0;
-  while (placements.length < treeCount && attempts < treeCount * 14) {
-    attempts += 1;
-    const t = random();
-    const point = curve.getPointAt(t);
-    const tangent = curve.getTangentAt(t).normalize();
-    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
-    const sign = random() > 0.5 ? 1 : -1;
-    const position = new THREE.Vector3();
-    let clearOfRoad = false;
-    const offset = 39 + random() * 112;
-    for (let ring = 0; ring < 7; ring += 1) {
-      position.copy(point).addScaledVector(side, sign * (offset + ring * 21));
+function createNaturePlacement(assetName: string, position: THREE.Vector3, yaw: number, scale: number, random: () => number): NaturePlacement {
+  return {
+    assetName,
+    position,
+    yaw,
+    scale,
+    tint: new THREE.Color(0.86 + random() * 0.14, 0.87 + random() * 0.13, 0.84 + random() * 0.16),
+  };
+}
+
+function addNatureScatter(group: THREE.Group, curve: THREE.CatmullRomCurve3, kind: "city" | "country"): void {
+  const random = seededRandom(kind === "city" ? 88123 : 71839);
+  const placements: NaturePlacement[] = [];
+  const treeCount = kind === "city" ? 58 : 156;
+  const grassCount = kind === "city" ? 560 : 900;
+  const shrubCount = kind === "city" ? 36 : 54;
+  const clearance = selectedTrack.roadWidth / 2 + 1.8;
+
+  const placeFamily = (count: number, names: string[], offsetMin: number, offsetMax: number, scaleMin: number, scaleMax: number) => {
+    let placed = 0;
+    let attempts = 0;
+    while (placed < count && attempts < count * 10) {
+      attempts += 1;
+      const t = random();
+      const point = curve.getPointAt(t);
+      const tangent = curve.getTangentAt(t).normalize();
+      const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+      const sign = random() > 0.5 ? 1 : -1;
+      const position = point.addScaledVector(side, sign * (offsetMin + random() * (offsetMax - offsetMin)));
       let closestDistanceSquared = Infinity;
       for (const roadPoint of routeSamples) {
         const dx = position.x - roadPoint.x;
         const dz = position.z - roadPoint.z;
         closestDistanceSquared = Math.min(closestDistanceSquared, dx * dx + dz * dz);
       }
-      if (closestDistanceSquared > 27 * 27) {
-        clearOfRoad = true;
-        break;
-      }
+      if (closestDistanceSquared < clearance * clearance) continue;
+      const assetName = names[Math.floor(random() * names.length)];
+      placements.push(createNaturePlacement(assetName, position.clone(), random() * Math.PI * 2, scaleMin + random() * (scaleMax - scaleMin), random));
+      placed += 1;
     }
-    if (!clearOfRoad) continue;
-    placements.push({
-      position: position.clone(),
-      yaw: random() * Math.PI * 2,
-      scale: 0.7 + random() * 0.56,
-      tint: new THREE.Color().setHSL(0.31 + random() * 0.08, 0.36 + random() * 0.22, 0.27 + random() * 0.13),
+  };
+
+  if (kind === "city") placeFamily(treeCount, natureTreeNames, 24, 56, 0.56, 0.92);
+  else placeFamily(treeCount, natureTreeNames, 39, 151, 0.7, 1.26);
+  placeFamily(grassCount, natureGrassNames, kind === "city" ? 10.5 : 9, kind === "city" ? 30 : 58, 0.74, 1.5);
+  placeFamily(shrubCount, natureShrubNames, kind === "city" ? 14 : 16, kind === "city" ? 35 : 48, 0.72, 1.25);
+
+  activeNatureRoot = new THREE.Group();
+  activeNatureRoot.name = kind + "-nature-pack-scatter";
+  activeNaturePlacements = placements;
+  group.add(activeNatureRoot);
+  if (natureAssetMeshes.size > 0) populateNaturePack(activeNatureRoot, placements);
+  else if (kind === "country") populateProceduralTrees(activeNatureRoot, placements.filter((placement) => placement.assetName.startsWith("tree_")));
+}
+
+async function loadNatureLibrary(): Promise<void> {
+  try {
+    const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+    const gltf = await new GLTFLoader().loadAsync("/models/nature-pack-selected.glb");
+    const assets = new Map<string, THREE.Mesh>();
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((object) => {
+      if (object instanceof THREE.Mesh && object.name) assets.set(object.name, object);
     });
+    natureAssetMeshes = assets;
+    if (activeNatureRoot?.parent === world) populateNaturePack(activeNatureRoot, activeNaturePlacements);
+  } catch (error) {
+    console.warn("Low-poly nature pack failed to load; using the local tree fallback.", error);
   }
-  activeCountryTreeRoot = new THREE.Group();
-  activeCountryTreeRoot.name = "country-tree-scatter";
-  activeCountryTreePlacements = placements;
-  group.add(activeCountryTreeRoot);
-  if (pineTreeAsset) populateSketchfabTrees(activeCountryTreeRoot, placements);
-  else populateProceduralTrees(activeCountryTreeRoot, placements);
-  addRoadsideGrass(group, random);
+}
+
+function addCountryEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3): void {
+  const random = seededRandom(48391);
+  addNatureScatter(group, curve, "country");
 
   const offsetCurve = (sign: number, offset: number) => {
     const points = curve.getSpacedPoints(320).map((point, index) => {
@@ -933,8 +895,8 @@ function removeWorldLights(): void {
 }
 
 function clearWorld(): void {
-  activeCountryTreeRoot = null;
-  activeCountryTreePlacements = [];
+  activeNatureRoot = null;
+  activeNaturePlacements = [];
   world.traverse((object) => {
     if (!(object instanceof THREE.Mesh || object instanceof THREE.InstancedMesh)) return;
     if (object.geometry) object.geometry.dispose();
@@ -1572,7 +1534,7 @@ document.addEventListener("visibilitychange", () => {
 setQuality("balanced");
 buildWorld(trackDefinitions.city);
 loadPlayerModel();
-void loadCountryTreeModel();
+void loadNatureLibrary();
 requestAnimationFrame(() => {
   loading.classList.add("done");
   renderFrame();
