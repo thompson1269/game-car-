@@ -725,19 +725,52 @@ function addCountryEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3
   const hillGeometry = new THREE.SphereGeometry(1, 16, 10);
   const hills = new THREE.InstancedMesh(hillGeometry, hillMaterial, 28);
   const points = curve.getSpacedPoints(34);
+  const routeCenter = new THREE.Box3().setFromPoints(routeSamples).getCenter(new THREE.Vector3());
+  const outward = new THREE.Vector3();
+  const hillScale = new THREE.Vector3();
+  let placedHills = 0;
+  const distanceToRoadSquared = (position: THREE.Vector3): number => {
+    let closest = Infinity;
+    for (let index = 1; index < routeSamples.length; index += 1) {
+      const start = routeSamples[index - 1];
+      const end = routeSamples[index];
+      const dx = end.x - start.x;
+      const dz = end.z - start.z;
+      const lengthSquared = dx * dx + dz * dz;
+      const t = lengthSquared > 0
+        ? THREE.MathUtils.clamp(((position.x - start.x) * dx + (position.z - start.z) * dz) / lengthSquared, 0, 1)
+        : 0;
+      const distanceX = position.x - (start.x + t * dx);
+      const distanceZ = position.z - (start.z + t * dz);
+      closest = Math.min(closest, distanceX * distanceX + distanceZ * distanceZ);
+    }
+    return closest;
+  };
   for (let index = 0; index < 28; index += 1) {
     const point = points[Math.floor(index * points.length / 28)];
     const tangent = curve.getTangentAt(index / 28);
     const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
     const direction = index % 2 === 0 ? 1 : -1;
     const position = point.clone().addScaledVector(side, direction * (370 + random() * 190));
+    hillScale.set(90 + random() * 54, 27 + random() * 25, 95 + random() * 62);
+    // A hill can reach the road even when its center is far from the track.
+    const clearance = Math.max(hillScale.x, hillScale.z) + selectedTrack.roadWidth / 2 + 10;
+    outward.set(position.x - routeCenter.x, 0, position.z - routeCenter.z);
+    if (outward.lengthSq() < 0.01) outward.copy(side).multiplyScalar(direction);
+    outward.normalize();
+    for (let attempt = 0; attempt < 32 && distanceToRoadSquared(position) < clearance * clearance; attempt += 1) {
+      position.addScaledVector(outward, 32);
+    }
+    if (distanceToRoadSquared(position) < clearance * clearance) continue;
     reusableObject.position.set(position.x, -33 + random() * 7, position.z);
     reusableObject.rotation.set(0, random() * Math.PI, 0);
-    reusableObject.scale.set(90 + random() * 54, 27 + random() * 25, 95 + random() * 62);
+    reusableObject.scale.copy(hillScale);
     reusableObject.updateMatrix();
-    hills.setMatrixAt(index, reusableObject.matrix);
-    hills.setColorAt(index, new THREE.Color().setHSL(0.31 + random() * 0.05, 0.2 + random() * 0.18, 0.35 + random() * 0.12));
+    hills.setMatrixAt(placedHills, reusableObject.matrix);
+    hills.setColorAt(placedHills, new THREE.Color().setHSL(0.31 + random() * 0.05, 0.2 + random() * 0.18, 0.35 + random() * 0.12));
+    placedHills += 1;
   }
+  hills.count = placedHills;
   hills.instanceMatrix.needsUpdate = true;
   if (hills.instanceColor) hills.instanceColor.needsUpdate = true;
   hills.receiveShadow = true;
