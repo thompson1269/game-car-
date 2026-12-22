@@ -1379,7 +1379,8 @@ function updatePlayer(delta: number): void {
   const steerLeft = keys.has("KeyA") || keys.has("ArrowLeft");
   const steerRight = keys.has("KeyD") || keys.has("ArrowRight");
   const handbrake = keys.has("Space");
-  const steering = (steerRight ? 1 : 0) - (steerLeft ? 1 : 0);
+  // With the car facing +Z, positive yaw turns left in the chase camera.
+  const steering = (steerLeft ? 1 : 0) - (steerRight ? 1 : 0);
   const nearest = nearestPoint(player.root.position);
   const onRoad = nearest.distance <= selectedTrack.roadWidth / 2 + 1.25;
   const topSpeed = handbrake ? 40 : (onRoad ? 125 : 78);
@@ -1391,16 +1392,17 @@ function updatePlayer(delta: number): void {
   }
   const speedFactor = 0.22 + Math.min(1, Math.abs(player.speed) / 35) * 0.82;
   const steeringSpeedScale = 1 - Math.min(1, Math.abs(player.speed) / 125) * 0.38;
-  player.yaw += steering * delta * 1.9 * speedFactor * steeringSpeedScale * (player.speed < -0.3 ? -1 : 1) * (handbrake ? 1.18 : 1);
+  const travelDirection = player.speed < -0.3 ? -1 : 1;
+  player.yaw += steering * delta * 1.9 * speedFactor * steeringSpeedScale * travelDirection * (handbrake ? 1.18 : 1);
   if (handbrake && Math.abs(player.speed) > 12 && Math.abs(steering) > 0) {
-    player.yaw += steering * delta * 0.35;
+    player.yaw += steering * delta * 0.35 * travelDirection;
   }
   player.root.position.x += Math.sin(player.yaw) * player.speed * delta;
   player.root.position.z += Math.cos(player.yaw) * player.speed * delta;
   player.root.position.y = 0.045 + Math.sin(raceTime * 17) * Math.min(0.035, Math.abs(player.speed) * 0.0008);
   player.root.rotation.y = player.yaw;
-  player.visual.rotation.z = THREE.MathUtils.damp(player.visual.rotation.z, -steering * Math.min(0.075, Math.abs(player.speed) * 0.0025), 8, delta);
-  player.visual.rotation.x = THREE.MathUtils.damp(player.visual.rotation.x, handbrake && Math.abs(steering) > 0 ? steering * 0.025 : 0, 5, delta);
+  player.visual.rotation.z = THREE.MathUtils.damp(player.visual.rotation.z, steering * Math.min(0.075, Math.abs(player.speed) * 0.0025), 8, delta);
+  player.visual.rotation.x = THREE.MathUtils.damp(player.visual.rotation.x, handbrake && Math.abs(steering) > 0 ? -steering * 0.025 : 0, 5, delta);
 
   if (!onRoad && nearest.distance > 70) resetPlayer();
   else if (nearest.distance > selectedTrack.roadWidth * 0.53 && Math.abs(player.speed) < 2.2 && raceStarted) {
