@@ -1,0 +1,1578 @@
+import * as THREE from "three";
+import "./style.css";
+
+type TrackId = "city" | "backroads";
+type ScreenState = "menu" | "race" | "paused" | "finish";
+type Quality = "balanced" | "performance";
+
+interface TrackDefinition {
+  id: TrackId;
+  name: string;
+  shortName: string;
+  kind: "city" | "country";
+  points: THREE.Vector3[];
+  roadWidth: number;
+  laps: number;
+  sky: number;
+  fog: number;
+}
+
+interface Vehicle {
+  root: THREE.Group;
+  visual: THREE.Group;
+  speed: number;
+  yaw: number;
+  progress: number;
+  color: number;
+  finished: boolean;
+}
+
+interface TreePlacement {
+  position: THREE.Vector3;
+  yaw: number;
+  scale: number;
+  tint: THREE.Color;
+}
+
+const trackDefinitions: Record<TrackId, TrackDefinition> = {
+  city: {
+    id: "city",
+    name: "Night District",
+    shortName: "NIGHT DISTRICT",
+    kind: "city",
+    points: [
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(80, 0, 5),
+      new THREE.Vector3(138, 0, 45),
+      new THREE.Vector3(146, 0, 126),
+      new THREE.Vector3(108, 0, 172),
+      new THREE.Vector3(12, 0, 180),
+      new THREE.Vector3(-93, 0, 170),
+      new THREE.Vector3(-143, 0, 130),
+      new THREE.Vector3(-151, 0, 43),
+      new THREE.Vector3(-105, 0, 1),
+    ],
+    roadWidth: 16,
+    laps: 3,
+    sky: 0x101b2b,
+    fog: 0x192640,
+  },
+  backroads: {
+    id: "backroads",
+    name: "Pine Ridge",
+    shortName: "PINE RIDGE",
+    kind: "country",
+    points: [
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(17, 0, 72),
+      new THREE.Vector3(77, 0, 124),
+      new THREE.Vector3(151, 0, 97),
+      new THREE.Vector3(176, 0, 29),
+      new THREE.Vector3(144, 0, -48),
+      new THREE.Vector3(73, 0, -58),
+      new THREE.Vector3(10, 0, -118),
+      new THREE.Vector3(-72, 0, -156),
+      new THREE.Vector3(-154, 0, -119),
+      new THREE.Vector3(-179, 0, -48),
+      new THREE.Vector3(-137, 0, 15),
+      new THREE.Vector3(-63, 0, 32),
+    ],
+    roadWidth: 14,
+    laps: 3,
+    sky: 0x8ebde0,
+    fog: 0xb5cbd2,
+  },
+};
+
+const canvas = document.querySelector<HTMLCanvasElement>("#game-canvas")!;
+const loading = document.querySelector<HTMLDivElement>("#loading")!;
+const loadingCopy = document.querySelector<HTMLSpanElement>("#loading-copy")!;
+const menu = document.querySelector<HTMLElement>("#menu")!;
+const hud = document.querySelector<HTMLElement>("#hud")!;
+const pauseScreen = document.querySelector<HTMLElement>("#pause-screen")!;
+const finishScreen = document.querySelector<HTMLElement>("#finish-screen")!;
+const startButton = document.querySelector<HTMLButtonElement>("#start-button")!;
+const toast = document.querySelector<HTMLDivElement>("#toast")!;
+const qualitySelect = document.querySelector<HTMLSelectElement>("#quality-select")!;
+const pauseQualitySelect = document.querySelector<HTMLSelectElement>("#pause-quality-select")!;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1500);
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  alpha: false,
+  powerPreference: "high-performance",
+});
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.32;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const clock = new THREE.Timer();
+clock.connect(document);
+const world = new THREE.Group();
+scene.add(world);
+const yAxis = new THREE.Vector3(0, 1, 0);
+const forwardAxis = new THREE.Vector3(0, 0, 1);
+const reusableObject = new THREE.Object3D();
+const tempVector = new THREE.Vector3();
+const cameraLookTarget = new THREE.Vector3();
+const desiredCameraPosition = new THREE.Vector3();
+const keys = new Set<string>();
+const statusLine = document.querySelector<HTMLDivElement>("#hud-message")!;
+const speedReadout = document.querySelector<HTMLElement>("#hud-speed")!;
+const timeReadout = document.querySelector<HTMLElement>("#hud-time")!;
+const lapReadout = document.querySelector<HTMLElement>("#hud-lap")!;
+const positionReadout = document.querySelector<HTMLElement>("#hud-position")!;
+const progressFill = document.querySelector<HTMLElement>("#progress-fill")!;
+
+let quality: Quality = "balanced";
+let currentState: ScreenState = "menu";
+let selectedTrack: TrackDefinition = trackDefinitions.city;
+let currentCurve = new THREE.CatmullRomCurve3(selectedTrack.points, true, "catmullrom", 0.18);
+let player: Vehicle | null = null;
+let opponents: Vehicle[] = [];
+let playerModel: THREE.Group | null = null;
+let fallbackModel = false;
+let raceStarted = false;
+let countdown = 3;
+let countdownElapsed = 0;
+let raceTime = 0;
+let lap = 1;
+let nextCheckpoint = 1;
+let totalCheckpoints = 8;
+let lastTrackId: TrackId = "city";
+let toastTimer = 0;
+let uiTimer = 0;
+let menuPreviewYaw = 0;
+let worldRadius = 800;
+let averageFrame = 1 / 60;
+let renderScale = 1;
+let baseRenderScale = 1;
+let performanceCheckElapsed = 0;
+let routeSamples: THREE.Vector3[] = [];
+let currentWorldGround: THREE.Mesh | null = null;
+let pineTreeAsset: THREE.Group | null = null;
+let activeCountryTreeRoot: THREE.Group | null = null;
+let activeCountryTreePlacements: TreePlacement[] = [];
+let cityEnvironmentMap: THREE.CanvasTexture | null = null;
+let countryEnvironmentMap: THREE.CanvasTexture | null = null;
+
+const courseLength = () => currentCurve.getLength();
+
+function seededRandom(seed: number): () => number {
+  let value = seed >>> 0;
+  return () => {
+    value = (value * 1664525 + 1013904223) >>> 0;
+    return value / 4294967296;
+  };
+}
+
+function makeCanvasTexture(draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => void): THREE.CanvasTexture {
+  const canvasElement = document.createElement("canvas");
+  canvasElement.width = 256;
+  canvasElement.height = 256;
+  const context = canvasElement.getContext("2d");
+  if (!context) throw new Error("Canvas 2D context unavailable");
+  draw(context, 256, 256);
+  const texture = new THREE.CanvasTexture(canvasElement);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+  return texture;
+}
+
+function createAsphaltTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture((ctx, width, height) => {
+    ctx.fillStyle = "#393d3d";
+    ctx.fillRect(0, 0, width, height);
+    const random = seededRandom(118);
+    for (let index = 0; index < 2600; index += 1) {
+      const shade = Math.floor(52 + random() * 37);
+      ctx.fillStyle = "rgba(" + shade + "," + shade + "," + shade + "," + (0.14 + random() * 0.3) + ")";
+      const size = 0.5 + random() * 2.2;
+      ctx.fillRect(random() * width, random() * height, size, size * (0.5 + random()));
+    }
+    for (let index = 0; index < 24; index += 1) {
+      ctx.strokeStyle = "rgba(7,10,10," + (0.08 + random() * 0.11) + ")";
+      ctx.lineWidth = 1 + random() * 2;
+      ctx.beginPath();
+      const x = random() * width;
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + (random() - 0.5) * 6, height);
+      ctx.stroke();
+    }
+  });
+}
+
+function createGrassTexture(): THREE.CanvasTexture {
+  const texture = makeCanvasTexture((ctx, width, height) => {
+    const base = ctx.createLinearGradient(0, 0, width, height);
+    base.addColorStop(0, "#428346");
+    base.addColorStop(0.52, "#367d43");
+    base.addColorStop(1, "#4b914d");
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, width, height);
+
+    const random = seededRandom(28419);
+    for (let index = 0; index < 190; index += 1) {
+      const radius = 3 + random() * 16;
+      const x = random() * width;
+      const y = random() * height;
+      const patch = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      patch.addColorStop(0, random() > 0.5 ? "rgba(26,75,36,.33)" : "rgba(140,167,66,.20)");
+      patch.addColorStop(1, "rgba(42,101,51,0)");
+      ctx.fillStyle = patch;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+
+    const grainColors = ["#1f5b32", "#276838", "#44864a", "#608b43", "#b0a24d"];
+    for (let index = 0; index < 3300; index += 1) {
+      ctx.globalAlpha = 0.14 + random() * 0.34;
+      ctx.fillStyle = grainColors[Math.floor(random() * grainColors.length)];
+      const size = 0.7 + random() * 1.8;
+      ctx.fillRect(random() * width, random() * height, size, size * (0.6 + random() * 1.5));
+    }
+
+    for (let index = 0; index < 750; index += 1) {
+      ctx.globalAlpha = 0.15 + random() * 0.32;
+      ctx.strokeStyle = grainColors[Math.floor(random() * grainColors.length)];
+      ctx.lineWidth = 0.6 + random() * 1.1;
+      const x = random() * width;
+      const y = random() * height;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (random() - 0.5) * 4, y - 2 - random() * 6);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  });
+  texture.repeat.set(38, 38);
+  texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createWindowTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture((ctx, width, height) => {
+    ctx.fillStyle = "#263139";
+    ctx.fillRect(0, 0, width, height);
+    const random = seededRandom(882);
+    for (let y = 8; y < height; y += 20) {
+      for (let x = 8; x < width; x += 19) {
+        const lit = random() > 0.34;
+        ctx.fillStyle = lit ? (random() > 0.58 ? "#e4ce9c" : "#9abac2") : "#182126";
+        ctx.fillRect(x, y, 9, 12);
+        ctx.fillStyle = "rgba(255,255,255,.12)";
+        ctx.fillRect(x, y, 9, 1);
+      }
+    }
+  });
+}
+
+function createWindowEmissionTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture((ctx, width, height) => {
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, width, height);
+    const random = seededRandom(882);
+    for (let y = 8; y < height; y += 20) {
+      for (let x = 8; x < width; x += 19) {
+        const lit = random() > 0.34;
+        if (!lit) continue;
+        ctx.fillStyle = random() > 0.58 ? "#43dfff" : "#9c72ff";
+        ctx.fillRect(x, y, 9, 12);
+      }
+    }
+  });
+}
+
+function makeRibbon(curve: THREE.CatmullRomCurve3, width: number, material: THREE.Material, divisions = 420, y = 0.04): THREE.Mesh {
+  const points = curve.getSpacedPoints(divisions);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let distance = 0;
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index];
+    const tangent = curve.getTangentAt(index / divisions).normalize();
+    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+    const left = point.clone().addScaledVector(side, -width / 2);
+    const right = point.clone().addScaledVector(side, width / 2);
+    left.y = y;
+    right.y = y;
+    positions.push(left.x, left.y, left.z, right.x, right.y, right.z);
+    if (index > 0) distance += point.distanceTo(points[index - 1]);
+    uvs.push(0, distance / 12, 1, distance / 12);
+    if (index < points.length - 1) {
+      const base = index * 2;
+      indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  return mesh;
+}
+
+function createTrackCurve(track: TrackDefinition): THREE.CatmullRomCurve3 {
+  return new THREE.CatmullRomCurve3(track.points, true, "catmullrom", 0.18);
+}
+
+function addLaneMarkings(group: THREE.Group, curve: THREE.CatmullRomCurve3, width: number, city: boolean): void {
+  const edgeMaterial = new THREE.MeshStandardMaterial({
+    color: city ? 0xe6e4dc : 0xdadfce,
+    roughness: 0.8,
+    emissive: city ? 0x1b2928 : 0x141a13,
+    emissiveIntensity: 0.18,
+  });
+  const edgeWidth = new THREE.MeshStandardMaterial({ color: city ? 0x959590 : 0xa5a79a, roughness: 0.95 });
+  group.add(makeRibbon(curve, 0.22, edgeMaterial, 420, 0.075));
+  const edgeCurve = (sign: number) => {
+    const pts = curve.getSpacedPoints(420).map((point, index) => {
+      const tangent = curve.getTangentAt(index / 420);
+      return point.clone().add(new THREE.Vector3(tangent.z, 0, -tangent.x).normalize().multiplyScalar(sign * (width / 2 - 0.55)));
+    });
+    return new THREE.CatmullRomCurve3(pts, true, "catmullrom", 0.1);
+  };
+  group.add(makeRibbon(edgeCurve(-1), 0.2, edgeWidth, 420, 0.11));
+  group.add(makeRibbon(edgeCurve(1), 0.2, edgeWidth, 420, 0.11));
+
+  const dashCount = 52;
+  const dashMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.14, 0.035, 4.3),
+    new THREE.MeshStandardMaterial({ color: city ? 0xf2cd65 : 0xe4d88e, roughness: 0.7, emissive: 0x4b3b10, emissiveIntensity: 0.14 }),
+    dashCount,
+  );
+  const start = new THREE.Vector3();
+  for (let index = 0; index < dashCount; index += 1) {
+    const t = (index + 0.18) / dashCount;
+    const point = curve.getPointAt(t);
+    const tangent = curve.getTangentAt(t).normalize();
+    start.set(point.x, 0.095, point.z);
+    reusableObject.position.copy(start);
+    reusableObject.scale.set(1, 1, 1);
+    reusableObject.quaternion.setFromUnitVectors(forwardAxis, tangent);
+    reusableObject.updateMatrix();
+    dashMesh.setMatrixAt(index, reusableObject.matrix);
+  }
+  dashMesh.instanceMatrix.needsUpdate = true;
+  dashMesh.receiveShadow = true;
+  group.add(dashMesh);
+}
+
+function addStartLine(group: THREE.Group, curve: THREE.CatmullRomCurve3, width: number): void {
+  const point = curve.getPointAt(0);
+  const tangent = curve.getTangentAt(0).normalize();
+  const angle = Math.atan2(tangent.x, tangent.z);
+  const square = new THREE.BoxGeometry(width / 8, 0.055, 1.5);
+  const black = new THREE.MeshStandardMaterial({ color: 0x111514, roughness: 0.86 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xe9ece4, roughness: 0.82 });
+  for (let index = 0; index < 8; index += 1) {
+    const mesh = new THREE.Mesh(square, index % 2 === 0 ? black : white);
+    mesh.position.set(point.x + Math.sin(angle) * (index - 3.5) * width / 8, 0.12, point.z - Math.cos(angle) * (index - 3.5) * width / 8);
+    mesh.rotation.y = angle;
+    group.add(mesh);
+  }
+}
+
+function addCheckpointGate(group: THREE.Group, curve: THREE.CatmullRomCurve3, width: number, t: number, index: number): void {
+  if (index === 0) return;
+  const point = curve.getPointAt(t);
+  const tangent = curve.getTangentAt(t).normalize();
+  const angle = Math.atan2(tangent.x, tangent.z);
+  const gate = new THREE.Group();
+  const postGeometry = new THREE.CylinderGeometry(0.12, 0.16, 3.4, 8);
+  const postMaterial = new THREE.MeshStandardMaterial({ color: 0xa8e5d4, emissive: 0x3dbe9e, emissiveIntensity: 0.35, roughness: 0.4 });
+  const headerMaterial = new THREE.MeshStandardMaterial({ color: 0xc8f1db, emissive: 0x278468, emissiveIntensity: 0.55, roughness: 0.45 });
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(postGeometry, postMaterial);
+    post.position.set(side * (width / 2 - 0.45), 1.7, 0);
+    post.castShadow = true;
+    gate.add(post);
+  }
+  const header = new THREE.Mesh(new THREE.BoxGeometry(width - 0.8, 0.17, 0.23), headerMaterial);
+  header.position.y = 3.35;
+  gate.add(header);
+  gate.position.set(point.x, 0, point.z);
+  gate.rotation.y = angle;
+  gate.userData.checkpointIndex = index;
+  group.add(gate);
+}
+
+function makeFacadeTexture(): THREE.CanvasTexture {
+  return createWindowTexture();
+}
+
+function addCityEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3): void {
+  const random = seededRandom(2046);
+  const facade = makeFacadeTexture();
+  const windows = createWindowEmissionTexture();
+  facade.wrapS = THREE.RepeatWrapping;
+  facade.wrapT = THREE.RepeatWrapping;
+  facade.repeat.set(1, 1.5);
+  windows.wrapS = THREE.RepeatWrapping;
+  windows.wrapT = THREE.RepeatWrapping;
+  windows.repeat.set(1, 1.5);
+  const buildingMaterial = new THREE.MeshStandardMaterial({
+    map: facade,
+    emissiveMap: windows,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.95,
+    roughness: 0.93,
+    metalness: 0.02,
+  });
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const count = 88;
+  const buildings = new THREE.InstancedMesh(box, buildingMaterial, count);
+  const colors = [0x849093, 0x686e70, 0x9a9285, 0x7e8583, 0x56666a];
+  const samples = curve.getSpacedPoints(42);
+  let built = 0;
+  for (let index = 0; index < samples.length && built < count; index += 1) {
+    const point = samples[index];
+    const tangent = curve.getTangentAt(index / (samples.length - 1)).normalize();
+    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+    for (const sign of [-1, 1]) {
+      if (built >= count) break;
+      const laneOffset = 42 + random() * 36;
+      const position = point.clone().addScaledVector(side, sign * laneOffset);
+      const height = 12 + random() * 48;
+      const width = 13 + random() * 17;
+      const depth = 12 + random() * 20;
+      reusableObject.position.set(position.x, height / 2 - 0.4, position.z);
+      reusableObject.rotation.set(0, Math.atan2(tangent.x, tangent.z) + (random() - 0.5) * 0.26, 0);
+      reusableObject.scale.set(width, height, depth);
+      reusableObject.updateMatrix();
+      buildings.setMatrixAt(built, reusableObject.matrix);
+      buildings.setColorAt(built, new THREE.Color(colors[Math.floor(random() * colors.length)]));
+      built += 1;
+    }
+  }
+  buildings.count = built;
+  buildings.instanceMatrix.needsUpdate = true;
+  buildings.castShadow = true;
+  buildings.receiveShadow = true;
+  group.add(buildings);
+
+  const poleGeometry = new THREE.CylinderGeometry(0.07, 0.12, 7, 6);
+  const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x33403f, metalness: 0.6, roughness: 0.45 });
+  const poles = new THREE.InstancedMesh(poleGeometry, poleMaterial, 38);
+  const bulbs = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.45, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0x72e9ff, emissive: 0x1cbbff, emissiveIntensity: 2.1, roughness: 0.28 }),
+    38,
+  );
+  const lampSamples = curve.getSpacedPoints(38);
+  for (let index = 0; index < 38; index += 1) {
+    const t = (index + 0.2) / 38;
+    const point = curve.getPointAt(t);
+    const tangent = curve.getTangentAt(t);
+    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+    const position = point.clone().addScaledVector(side, (index % 2 === 0 ? 1 : -1) * (trackDefinitions.city.roadWidth / 2 + 3));
+    reusableObject.position.set(position.x, 3.5, position.z);
+    reusableObject.rotation.set(0, 0, 0);
+    reusableObject.scale.set(1, 1, 1);
+    reusableObject.updateMatrix();
+    poles.setMatrixAt(index, reusableObject.matrix);
+    reusableObject.position.set(position.x, 7, position.z);
+    reusableObject.scale.set(1, 0.8, 1);
+    reusableObject.updateMatrix();
+    bulbs.setMatrixAt(index, reusableObject.matrix);
+  }
+  poles.instanceMatrix.needsUpdate = true;
+  bulbs.instanceMatrix.needsUpdate = true;
+  poles.castShadow = true;
+  group.add(poles, bulbs);
+
+  const blockMaterial = new THREE.MeshStandardMaterial({ color: 0x3e4c4b, roughness: 0.87 });
+  const sidewalkGeometry = new THREE.BoxGeometry(1, 0.5, 1);
+  const sidewalks = new THREE.InstancedMesh(sidewalkGeometry, blockMaterial, 84);
+  for (let index = 0; index < samples.length && index * 2 + 1 < 84; index += 1) {
+    const point = samples[index];
+    const tangent = curve.getTangentAt(index / (samples.length - 1)).normalize();
+    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+    for (const sign of [-1, 1]) {
+      const p = point.clone().addScaledVector(side, sign * (trackDefinitions.city.roadWidth / 2 + 1.2));
+      reusableObject.position.set(p.x, -0.02, p.z);
+      reusableObject.rotation.y = Math.atan2(tangent.x, tangent.z);
+      reusableObject.scale.set(5.7, 0.5, 9);
+      reusableObject.updateMatrix();
+      sidewalks.setMatrixAt(index * 2 + (sign === 1 ? 1 : 0), reusableObject.matrix);
+    }
+  }
+  sidewalks.instanceMatrix.needsUpdate = true;
+  sidewalks.castShadow = true;
+  sidewalks.receiveShadow = true;
+  group.add(sidewalks);
+}
+
+function createGrassTuftGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const bladeAngles = [0, Math.PI / 3, (Math.PI * 2) / 3];
+  for (const angle of bladeAngles) {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const points = [
+      [-0.12, 0, 0],
+      [0.12, 0, 0],
+      [0.08, 0.58, 0],
+      [0.025, 1.12, 0],
+    ];
+    const base = positions.length / 3;
+    for (const [x, y, z] of points) {
+      positions.push(x * cos + z * sin, y, -x * sin + z * cos);
+    }
+    indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function disposeGroupChildren(group: THREE.Group): void {
+  for (const child of [...group.children]) {
+    child.traverse((object) => {
+      if (!(object instanceof THREE.Mesh || object instanceof THREE.InstancedMesh)) return;
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (material.map) material.map.dispose();
+        material.dispose();
+      }
+    });
+    group.remove(child);
+  }
+}
+
+function addRoadsideGrass(group: THREE.Group, random: () => number): void {
+  const tuftCount = 1500;
+  const tufts = new THREE.InstancedMesh(
+    createGrassTuftGeometry(),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.96 }),
+    tuftCount,
+  );
+  let placed = 0;
+  let attempts = 0;
+  const roadClearanceSquared = (selectedTrack.roadWidth / 2 + 1.6) ** 2;
+  while (placed < tuftCount && attempts < tuftCount * 8) {
+    attempts += 1;
+    const t = random();
+    const point = currentCurve.getPointAt(t);
+    const tangent = currentCurve.getTangentAt(t).normalize();
+    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+    const sign = random() > 0.5 ? 1 : -1;
+    const offset = 9 + random() * 48;
+    const position = point.clone().addScaledVector(side, sign * offset);
+    let closestDistanceSquared = Infinity;
+    for (const roadPoint of routeSamples) {
+      const dx = position.x - roadPoint.x;
+      const dz = position.z - roadPoint.z;
+      closestDistanceSquared = Math.min(closestDistanceSquared, dx * dx + dz * dz);
+    }
+    if (closestDistanceSquared < roadClearanceSquared) continue;
+    reusableObject.position.set(position.x, -0.41, position.z);
+    reusableObject.rotation.set(0, random() * Math.PI * 2, 0);
+    const width = 0.65 + random() * 1.15;
+    reusableObject.scale.set(width, 0.42 + random() * 0.78, width);
+    reusableObject.updateMatrix();
+    tufts.setMatrixAt(placed, reusableObject.matrix);
+    tufts.setColorAt(placed, new THREE.Color().setHSL(0.285 + random() * 0.09, 0.45 + random() * 0.24, 0.24 + random() * 0.15));
+    placed += 1;
+  }
+  tufts.count = placed;
+  tufts.instanceMatrix.needsUpdate = true;
+  if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
+  tufts.castShadow = false;
+  tufts.receiveShadow = false;
+  group.add(tufts);
+}
+
+function populateProceduralTrees(root: THREE.Group, placements: TreePlacement[]): void {
+  const capacity = placements.length;
+  const trunk = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.2, 0.36, 4.2, 7),
+    new THREE.MeshStandardMaterial({ color: 0x5c4933, roughness: 1 }),
+    capacity,
+  );
+  const canopy = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(2.25, 7.8, 9),
+    new THREE.MeshStandardMaterial({ color: 0x315c3a, roughness: 1 }),
+    capacity,
+  );
+  const canopyLight = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(1.6, 5.8, 9),
+    new THREE.MeshStandardMaterial({ color: 0x557b43, roughness: 1 }),
+    capacity,
+  );
+  placements.forEach((placement, index) => {
+    const { x, z } = placement.position;
+    const scale = placement.scale;
+    reusableObject.position.set(x, 2.1 * scale - 0.38, z);
+    reusableObject.rotation.set(0, placement.yaw, 0);
+    reusableObject.scale.setScalar(scale);
+    reusableObject.updateMatrix();
+    trunk.setMatrixAt(index, reusableObject.matrix);
+    reusableObject.position.y = 5.5 * scale - 0.38;
+    reusableObject.updateMatrix();
+    canopy.setMatrixAt(index, reusableObject.matrix);
+    reusableObject.position.y = 7.6 * scale - 0.38;
+    reusableObject.updateMatrix();
+    canopyLight.setMatrixAt(index, reusableObject.matrix);
+    canopy.setColorAt(index, placement.tint);
+    canopyLight.setColorAt(index, placement.tint.clone().multiplyScalar(1.16));
+  });
+  for (const mesh of [trunk, canopy, canopyLight]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.castShadow = quality === "balanced";
+  }
+  if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
+  if (canopyLight.instanceColor) canopyLight.instanceColor.needsUpdate = true;
+  root.add(trunk, canopy, canopyLight);
+}
+
+function populateSketchfabTrees(root: THREE.Group, placements: TreePlacement[]): void {
+  if (!pineTreeAsset || placements.length === 0) return;
+  disposeGroupChildren(root);
+  pineTreeAsset.updateMatrixWorld(true);
+  const treeMatrices = placements.map((placement) => {
+    const rotation = new THREE.Quaternion().setFromAxisAngle(yAxis, placement.yaw);
+    return new THREE.Matrix4().compose(
+      new THREE.Vector3(placement.position.x, -0.4, placement.position.z),
+      rotation,
+      new THREE.Vector3(placement.scale, placement.scale, placement.scale),
+    );
+  });
+  pineTreeAsset.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(object.material)
+      ? object.material.map((material) => material.clone())
+      : object.material.clone();
+    const instances = new THREE.InstancedMesh(object.geometry.clone(), materials, placements.length);
+    for (let index = 0; index < placements.length; index += 1) {
+      instances.setMatrixAt(index, treeMatrices[index].clone().multiply(object.matrixWorld));
+      instances.setColorAt(index, placements[index].tint);
+    }
+    instances.instanceMatrix.needsUpdate = true;
+    if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
+    instances.castShadow = quality === "balanced";
+    instances.receiveShadow = false;
+    instances.computeBoundingSphere();
+    root.add(instances);
+  });
+}
+
+async function loadCountryTreeModel(): Promise<void> {
+  try {
+    const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+    const gltf = await new GLTFLoader().loadAsync("/models/sketchfab-pine-tree.glb");
+    const asset = gltf.scene;
+    asset.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(asset);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const modelScale = 12.5 / Math.max(size.y, size.x, size.z, 0.01);
+    asset.scale.setScalar(modelScale);
+    asset.position.set(-center.x * modelScale, -bounds.min.y * modelScale, -center.z * modelScale);
+    asset.updateMatrixWorld(true);
+    pineTreeAsset = asset;
+    if (activeCountryTreeRoot?.parent === world) {
+      populateSketchfabTrees(activeCountryTreeRoot, activeCountryTreePlacements);
+    }
+  } catch (error) {
+    console.warn("Sketchfab pine tree failed to load; using the local tree fallback.", error);
+  }
+}
+
+function addCountryEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3): void {
+  const random = seededRandom(48391);
+  const treeCount = 156;
+  const placements: TreePlacement[] = [];
+  let attempts = 0;
+  while (placements.length < treeCount && attempts < treeCount * 14) {
+    attempts += 1;
+    const t = random();
+    const point = curve.getPointAt(t);
+    const tangent = curve.getTangentAt(t).normalize();
+    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+    const sign = random() > 0.5 ? 1 : -1;
+    const position = new THREE.Vector3();
+    let clearOfRoad = false;
+    const offset = 39 + random() * 112;
+    for (let ring = 0; ring < 7; ring += 1) {
+      position.copy(point).addScaledVector(side, sign * (offset + ring * 21));
+      let closestDistanceSquared = Infinity;
+      for (const roadPoint of routeSamples) {
+        const dx = position.x - roadPoint.x;
+        const dz = position.z - roadPoint.z;
+        closestDistanceSquared = Math.min(closestDistanceSquared, dx * dx + dz * dz);
+      }
+      if (closestDistanceSquared > 27 * 27) {
+        clearOfRoad = true;
+        break;
+      }
+    }
+    if (!clearOfRoad) continue;
+    placements.push({
+      position: position.clone(),
+      yaw: random() * Math.PI * 2,
+      scale: 0.7 + random() * 0.56,
+      tint: new THREE.Color().setHSL(0.31 + random() * 0.08, 0.36 + random() * 0.22, 0.27 + random() * 0.13),
+    });
+  }
+  activeCountryTreeRoot = new THREE.Group();
+  activeCountryTreeRoot.name = "country-tree-scatter";
+  activeCountryTreePlacements = placements;
+  group.add(activeCountryTreeRoot);
+  if (pineTreeAsset) populateSketchfabTrees(activeCountryTreeRoot, placements);
+  else populateProceduralTrees(activeCountryTreeRoot, placements);
+  addRoadsideGrass(group, random);
+
+  const offsetCurve = (sign: number, offset: number) => {
+    const points = curve.getSpacedPoints(320).map((point, index) => {
+      const tangent = curve.getTangentAt(index / 320).normalize();
+      return point.clone().add(new THREE.Vector3(tangent.z, 0, -tangent.x).normalize().multiplyScalar(sign * offset));
+    });
+    return new THREE.CatmullRomCurve3(points, true, "catmullrom", 0.08);
+  };
+  const railMaterial = new THREE.MeshStandardMaterial({ color: 0x8d9b98, metalness: 0.72, roughness: 0.35 });
+  for (const sign of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.TubeGeometry(offsetCurve(sign, 7.7), 320, 0.13, 5, true), railMaterial);
+    rail.position.y = 0.78;
+    rail.castShadow = true;
+    group.add(rail);
+  }
+
+  const hillMaterial = new THREE.MeshStandardMaterial({ color: 0x708c65, roughness: 1 });
+  const hillGeometry = new THREE.SphereGeometry(1, 16, 10);
+  const hills = new THREE.InstancedMesh(hillGeometry, hillMaterial, 28);
+  const points = curve.getSpacedPoints(34);
+  for (let index = 0; index < 28; index += 1) {
+    const point = points[Math.floor(index * points.length / 28)];
+    const tangent = curve.getTangentAt(index / 28);
+    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+    const direction = index % 2 === 0 ? 1 : -1;
+    const position = point.clone().addScaledVector(side, direction * (370 + random() * 190));
+    reusableObject.position.set(position.x, -33 + random() * 7, position.z);
+    reusableObject.rotation.set(0, random() * Math.PI, 0);
+    reusableObject.scale.set(90 + random() * 54, 27 + random() * 25, 95 + random() * 62);
+    reusableObject.updateMatrix();
+    hills.setMatrixAt(index, reusableObject.matrix);
+    hills.setColorAt(index, new THREE.Color().setHSL(0.31 + random() * 0.05, 0.2 + random() * 0.18, 0.35 + random() * 0.12));
+  }
+  hills.instanceMatrix.needsUpdate = true;
+  if (hills.instanceColor) hills.instanceColor.needsUpdate = true;
+  hills.receiveShadow = true;
+  group.add(hills);
+
+  const signCanvas = document.createElement("canvas");
+  signCanvas.width = 256;
+  signCanvas.height = 128;
+  const signContext = signCanvas.getContext("2d");
+  if (signContext) {
+    signContext.fillStyle = "#213c34";
+    signContext.fillRect(0, 0, 256, 128);
+    signContext.strokeStyle = "#d4f466";
+    signContext.lineWidth = 5;
+    signContext.strokeRect(5, 5, 246, 118);
+    signContext.fillStyle = "#edf1df";
+    signContext.font = "bold 29px Arial";
+    signContext.fillText("PINE RIDGE", 22, 57);
+    signContext.font = "17px monospace";
+    signContext.fillStyle = "#d4f466";
+    signContext.fillText("NEXT CHECKPOINT  →", 22, 93);
+  }
+  if (signContext) {
+    const signTexture = new THREE.CanvasTexture(signCanvas);
+    signTexture.colorSpace = THREE.SRGBColorSpace;
+    const signMaterial = new THREE.MeshBasicMaterial({ map: signTexture, side: THREE.DoubleSide });
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 2.75), signMaterial);
+    const point = curve.getPointAt(0.24);
+    sign.position.set(point.x + 11, 4.4, point.z);
+    sign.rotation.y = Math.PI * 0.1;
+    group.add(sign);
+    const support = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 4, 7), new THREE.MeshStandardMaterial({ color: 0x47544a }));
+    support.position.set(point.x + 11, 2, point.z);
+    group.add(support);
+  }
+}
+
+function createEnvironmentMap(kind: "city" | "country"): THREE.CanvasTexture {
+  const canvasElement = document.createElement("canvas");
+  canvasElement.width = 512;
+  canvasElement.height = 256;
+  const context = canvasElement.getContext("2d");
+  if (!context) throw new Error("Canvas 2D context unavailable");
+  const gradient = context.createLinearGradient(0, 0, 0, canvasElement.height);
+  if (kind === "city") {
+    gradient.addColorStop(0, "#07101e");
+    gradient.addColorStop(0.38, "#101f3d");
+    gradient.addColorStop(0.57, "#254565");
+    gradient.addColorStop(0.7, "#121d35");
+    gradient.addColorStop(1, "#050b15");
+  } else {
+    gradient.addColorStop(0, "#4d7e9a");
+    gradient.addColorStop(0.42, "#a9c6cb");
+    gradient.addColorStop(0.57, "#ebe2c8");
+    gradient.addColorStop(0.7, "#7d9b64");
+    gradient.addColorStop(1, "#23452e");
+  }
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, canvasElement.width, canvasElement.height);
+
+  const random = seededRandom(kind === "city" ? 516 : 929);
+  for (let index = 0; index < 32; index += 1) {
+    const x = random() * canvasElement.width;
+    const y = 36 + random() * 90;
+    const radius = 18 + random() * 52;
+    const cloud = context.createRadialGradient(x, y, 0, x, y, radius);
+    cloud.addColorStop(0, kind === "city" ? "rgba(97,194,255,.14)" : "rgba(255,255,240,.2)");
+    cloud.addColorStop(1, "rgba(255,255,255,0)");
+    context.fillStyle = cloud;
+    context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  }
+  if (kind === "city") {
+    for (let index = 0; index < 70; index += 1) {
+      context.globalAlpha = 0.18 + random() * 0.28;
+      context.fillStyle = random() > 0.45 ? "#41d9ff" : "#a56bff";
+      context.fillRect(random() * canvasElement.width, 158 + random() * 62, 2 + random() * 8, 5 + random() * 19);
+    }
+    context.globalAlpha = 1;
+  }
+
+  const texture = new THREE.CanvasTexture(canvasElement);
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function addWorldLights(track: TrackDefinition): void {
+  if (track.kind === "city") {
+    cityEnvironmentMap ??= createEnvironmentMap("city");
+    scene.environment = cityEnvironmentMap;
+    scene.environmentIntensity = 1.8;
+    renderer.toneMappingExposure = 1.32;
+  } else {
+    countryEnvironmentMap ??= createEnvironmentMap("country");
+    scene.environment = countryEnvironmentMap;
+    scene.environmentIntensity = 0.96;
+    renderer.toneMappingExposure = 1.28;
+  }
+  scene.background = new THREE.Color(track.sky);
+  scene.fog = new THREE.Fog(track.fog, track.kind === "city" ? 210 : 330, track.kind === "city" ? 620 : 980);
+  const hemisphere = new THREE.HemisphereLight(
+    track.kind === "city" ? 0x5177b0 : 0xc7e7ff,
+    track.kind === "city" ? 0x101321 : 0x3e5738,
+    track.kind === "city" ? 1.45 : 1.75,
+  );
+  hemisphere.name = "environment-hemisphere";
+  scene.add(hemisphere);
+  const sun = new THREE.DirectionalLight(
+    track.kind === "city" ? 0x829fdf : 0xfff0d6,
+    track.kind === "city" ? 1.35 : 3.0,
+  );
+  sun.name = "environment-sun";
+  sun.position.set(-85, 125, 56);
+  sun.castShadow = quality === "balanced";
+  const shadowSize = quality === "balanced" ? 2048 : 1024;
+  const shadowSpan = track.kind === "city" ? 205 : 260;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
+  sun.shadow.camera.left = -shadowSpan;
+  sun.shadow.camera.right = shadowSpan;
+  sun.shadow.camera.top = shadowSpan;
+  sun.shadow.camera.bottom = -shadowSpan;
+  sun.shadow.bias = -0.00016;
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.radius = 4;
+  sun.shadow.camera.updateProjectionMatrix();
+  scene.add(sun);
+  if (track.kind === "city") {
+    const fill = new THREE.DirectionalLight(0x5b82da, 1.9);
+    fill.name = "environment-city-fill";
+    fill.position.set(-25, 38, -90);
+    scene.add(fill);
+    const neonPalette = [0x22dcff, 0x4486ff, 0xa65dff];
+    for (let index = 0; index < 12; index += 1) {
+      const t = (index + 0.5) / 12;
+      const point = currentCurve.getPointAt(t);
+      const tangent = currentCurve.getTangentAt(t).normalize();
+      const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+      const sign = index % 2 === 0 ? 1 : -1;
+      const position = point.addScaledVector(side, sign * (track.roadWidth / 2 + 4));
+      const neon = new THREE.PointLight(neonPalette[index % neonPalette.length], 140, 50, 2);
+      neon.name = "environment-neon-" + index;
+      neon.position.set(position.x, 4.4, position.z);
+      neon.castShadow = false;
+      scene.add(neon);
+    }
+  } else {
+    const skyFill = new THREE.DirectionalLight(0x9dc9ff, 0.42);
+    skyFill.name = "environment-country-fill";
+    skyFill.position.set(90, 48, -105);
+    scene.add(skyFill);
+  }
+}
+
+function removeWorldLights(): void {
+  for (const child of [...scene.children]) {
+    if (child.name.startsWith("environment-")) scene.remove(child);
+  }
+}
+
+function clearWorld(): void {
+  activeCountryTreeRoot = null;
+  activeCountryTreePlacements = [];
+  world.traverse((object) => {
+    if (!(object instanceof THREE.Mesh || object instanceof THREE.InstancedMesh)) return;
+    if (object.geometry) object.geometry.dispose();
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      if (material.map) material.map.dispose();
+      material.dispose();
+    }
+  });
+  for (const child of [...world.children]) world.remove(child);
+  currentWorldGround = null;
+  removeWorldLights();
+}
+
+function buildWorld(track: TrackDefinition): void {
+  clearWorld();
+  selectedTrack = track;
+  currentCurve = createTrackCurve(track);
+  routeSamples = currentCurve.getSpacedPoints(128);
+  const groundMaterial = track.kind === "country"
+    ? new THREE.MeshStandardMaterial({ map: createGrassTexture(), roughness: 0.98, metalness: 0 })
+    : new THREE.MeshStandardMaterial({ color: 0x303a3a, roughness: 0.96, metalness: 0 });
+  currentWorldGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(1500, 1500),
+    groundMaterial,
+  );
+  currentWorldGround.rotation.x = -Math.PI / 2;
+  currentWorldGround.position.y = -0.42;
+  currentWorldGround.receiveShadow = true;
+  world.add(currentWorldGround);
+
+  const asphalt = new THREE.MeshStandardMaterial({
+    map: createAsphaltTexture(),
+    color: track.kind === "city" ? 0xb9bdb8 : 0xc1c7bf,
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+  const trackMesh = makeRibbon(currentCurve, track.roadWidth, asphalt, 520, 0);
+  trackMesh.position.y = 0.045;
+  trackMesh.receiveShadow = true;
+  world.add(trackMesh);
+  addLaneMarkings(world, currentCurve, track.roadWidth, track.kind === "city");
+  addStartLine(world, currentCurve, track.roadWidth);
+  totalCheckpoints = 8;
+  for (let index = 1; index < totalCheckpoints; index += 1) {
+    addCheckpointGate(world, currentCurve, track.roadWidth, index / totalCheckpoints, index);
+  }
+  if (track.kind === "city") addCityEnvironment(world, currentCurve);
+  else addCountryEnvironment(world, currentCurve);
+  addWorldLights(track);
+
+  worldRadius = track.kind === "city" ? 480 : 760;
+  const spawn = currentCurve.getPointAt(0.02);
+  const tangent = currentCurve.getTangentAt(0.02).normalize();
+  const initialYaw = Math.atan2(tangent.x, tangent.z);
+  camera.position.set(spawn.x - Math.sin(initialYaw) * 13, 7, spawn.z - Math.cos(initialYaw) * 13);
+  camera.lookAt(spawn.x, 1.2, spawn.z);
+  camera.far = worldRadius * 2;
+  camera.updateProjectionMatrix();
+}
+
+function makeFallbackCar(color: number): THREE.Group {
+  const group = new THREE.Group();
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.7, roughness: 0.25, clearcoat: 0.85 });
+  const darkPaint = new THREE.MeshStandardMaterial({ color: 0x101719, roughness: 0.28, metalness: 0.2 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x8ba4a4, metalness: 0.2, roughness: 0.12, transparent: true, opacity: 0.72 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2, 0.7, 4.55), paint);
+  body.position.y = 0.75;
+  body.castShadow = true;
+  group.add(body);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.62, 1.9), glass);
+  cabin.position.set(0, 1.34, -0.15);
+  cabin.castShadow = true;
+  group.add(cabin);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.22, 1.1), paint);
+  hood.position.set(0, 1.13, 1.37);
+  hood.castShadow = true;
+  group.add(hood);
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.3), darkPaint);
+  wing.position.set(0, 1.45, -2.13);
+  group.add(wing);
+  const wheelGeometry = new THREE.CylinderGeometry(0.43, 0.43, 0.32, 16);
+  const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x101112, roughness: 0.78 });
+  for (const x of [-0.98, 0.98]) {
+    for (const z of [-1.42, 1.42]) {
+      const wheel = new THREE.Mesh(wheelGeometry, wheelMaterial);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(x, 0.48, z);
+      wheel.castShadow = true;
+      group.add(wheel);
+    }
+  }
+  const lightMaterial = new THREE.MeshStandardMaterial({ color: 0xfff2cb, emissive: 0xffd890, emissiveIntensity: 1 });
+  for (const x of [-0.65, 0.65]) {
+    const light = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.08), lightMaterial);
+    light.position.set(x, 0.83, 2.28);
+    group.add(light);
+  }
+  return group;
+}
+
+function normalizeModel(model: THREE.Group): THREE.Group {
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(model);
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  const horizontalLength = Math.max(size.x, size.z);
+  const scale = horizontalLength > 0 ? 4.9 / horizontalLength : 1;
+  model.position.x -= center.x;
+  model.position.z -= center.z;
+  model.position.y -= bounds.min.y;
+  model.scale.multiplyScalar(scale);
+  if (size.x > size.z * 1.18) model.rotation.y = -Math.PI / 2;
+  model.position.multiplyScalar(scale);
+  model.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      object.castShadow = true;
+      object.receiveShadow = true;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if ("roughness" in material && typeof material.roughness === "number") {
+          material.roughness = Math.max(0.24, material.roughness);
+        }
+        if ("metalness" in material && typeof material.metalness === "number") {
+          material.metalness = Math.min(0.62, material.metalness);
+        }
+      }
+    }
+  });
+  return model;
+}
+
+function createCarVisual(color: number, isPlayer: boolean): THREE.Group {
+  const visual = new THREE.Group();
+  if (playerModel) {
+    const clone = playerModel.clone(true);
+    clone.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const name = object.name.toLowerCase();
+      if (!isPlayer && (name.includes("body") || name.includes("shell") || name.includes("bonnet"))) {
+        const source = Array.isArray(object.material) ? object.material : [object.material];
+        object.material = source.map((material) => {
+          const copy = material.clone();
+          if ("color" in copy) copy.color.multiply(new THREE.Color(color));
+          return copy;
+        });
+      }
+    });
+    visual.add(clone);
+  } else {
+    visual.add(makeFallbackCar(color));
+  }
+  return visual;
+}
+
+function createVehicle(color: number, isPlayer: boolean, progress = 0): Vehicle {
+  const root = new THREE.Group();
+  const visual = createCarVisual(color, isPlayer);
+  root.add(visual);
+  if (isPlayer) {
+    for (const x of [-0.62, 0.62]) {
+      const headlight = new THREE.SpotLight(0xdcecff, 30, 58, Math.PI / 7, 0.62, 1.6);
+      headlight.position.set(x, 1.05, 2.18);
+      headlight.castShadow = false;
+      headlight.target.position.set(x * 0.75, 0.25, 33);
+      root.add(headlight, headlight.target);
+    }
+  }
+  world.add(root);
+  return { root, visual, speed: 0, yaw: 0, progress, color, finished: false };
+}
+
+function handleModelLoadFailure(error: unknown): void {
+  console.error("Toyota USDZ failed to load; using a local fallback vehicle.", error);
+  fallbackModel = true;
+  loadingCopy.textContent = "Vehicle ready";
+  startButton.disabled = false;
+  showToast("MODEL LOAD ISSUE — USING A FALLBACK CAR");
+  window.setTimeout(() => loading.classList.add("done"), 800);
+}
+
+async function loadPlayerModel(): Promise<void> {
+  try {
+    const { USDLoader } = await import("three/addons/loaders/USDLoader.js");
+    const loader = new USDLoader();
+    loader.load(
+      "/models/Toyota_GR_GT.usdz",
+      (loaded) => {
+      playerModel = normalizeModel(loaded);
+      fallbackModel = false;
+      loadingCopy.textContent = "Toyota GR GT ready";
+      startButton.disabled = false;
+      window.setTimeout(() => loading.classList.add("done"), 320);
+      if (player) {
+        const previous = player.visual;
+        const replacement = createCarVisual(0xdce8e2, true);
+        player.root.remove(previous);
+        player.visual = replacement;
+        player.root.add(replacement);
+        opponents.forEach((opponent, index) => {
+          const oldVisual = opponent.visual;
+          const newVisual = createCarVisual(opponent.color, false);
+          opponent.root.remove(oldVisual);
+          opponent.visual = newVisual;
+          opponent.root.add(newVisual);
+          if (index === 0) newVisual.scale.setScalar(1);
+        });
+      }
+      },
+      undefined,
+      handleModelLoadFailure,
+    );
+  } catch (error) {
+    handleModelLoadFailure(error);
+  }
+}
+
+function formatTime(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  const minutes = Math.floor(safe / 60);
+  const remaining = safe - minutes * 60;
+  return String(minutes).padStart(2, "0") + ":" + remaining.toFixed(2).padStart(5, "0");
+}
+
+function ordinal(value: number): string {
+  if (value % 100 >= 11 && value % 100 <= 13) return value + "TH";
+  if (value % 10 === 1) return value + "ST";
+  if (value % 10 === 2) return value + "ND";
+  if (value % 10 === 3) return value + "RD";
+  return value + "TH";
+}
+
+function showToast(message: string): void {
+  toast.textContent = message;
+  toast.classList.remove("hidden");
+  toastTimer = 2.2;
+}
+
+function setQuality(value: string): void {
+  quality = value === "performance" ? "performance" : "balanced";
+  qualitySelect.value = quality;
+  pauseQualitySelect.value = quality;
+  renderer.shadowMap.enabled = quality === "balanced";
+  const shadowSize = quality === "balanced" ? 2048 : 1024;
+  for (const child of scene.children) {
+    if (!(child instanceof THREE.DirectionalLight) || child.name !== "environment-sun") continue;
+    child.castShadow = quality === "balanced";
+    if (child.shadow.mapSize.width !== shadowSize || child.shadow.mapSize.height !== shadowSize) {
+      child.shadow.map?.dispose();
+      child.shadow.map = null;
+      child.shadow.mapSize.set(shadowSize, shadowSize);
+      child.shadow.needsUpdate = true;
+    }
+  }
+  baseRenderScale = Math.min(window.devicePixelRatio || 1, quality === "balanced" ? 1.25 : 0.92);
+  renderScale = baseRenderScale;
+  performanceCheckElapsed = 0;
+  renderer.setPixelRatio(renderScale);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+}
+
+function clearVehicles(): void {
+  if (player) world.remove(player.root);
+  for (const opponent of opponents) world.remove(opponent.root);
+  player = null;
+  opponents = [];
+}
+
+function startRace(trackId: TrackId): void {
+  lastTrackId = trackId;
+  selectedTrack = trackDefinitions[trackId];
+  clearVehicles();
+  buildWorld(selectedTrack);
+  const playerPoint = currentCurve.getPointAt(0.018);
+  const playerTangent = currentCurve.getTangentAt(0.018).normalize();
+  const playerYaw = Math.atan2(playerTangent.x, playerTangent.z);
+  player = createVehicle(0xe6e9e1, true, 0.018);
+  player.root.position.copy(playerPoint);
+  player.root.position.y = 0.04;
+  player.root.rotation.y = playerYaw;
+  player.yaw = playerYaw;
+
+  const colors = [0x79d3c7, 0xe5a94f, 0xd4776a];
+  opponents = colors.map((color, index) => {
+    const progress = -0.014 * (index + 1);
+    const opponent = createVehicle(color, false, progress);
+    positionOpponent(opponent, index);
+    return opponent;
+  });
+
+  raceTime = 0;
+  raceStarted = false;
+  countdown = 3;
+  countdownElapsed = 0;
+  lap = 1;
+  nextCheckpoint = 1;
+  statusLine.textContent = "GET READY";
+  document.querySelector<HTMLElement>("#hud-track")!.textContent = selectedTrack.shortName;
+  lapReadout.textContent = "LAP 1 / " + selectedTrack.laps;
+  speedReadout.textContent = "000";
+  timeReadout.textContent = "00:00.00";
+  progressFill.style.width = "0%";
+  pauseScreen.classList.add("hidden");
+  finishScreen.classList.add("hidden");
+  menu.classList.add("leaving");
+  hud.classList.remove("hidden");
+  currentState = "race";
+  keys.clear();
+  showToast(fallbackModel ? "DRIVE THE GR GT — FALLBACK MODEL ACTIVE" : "TOYOTA GR GT READY");
+}
+
+function positionOpponent(opponent: Vehicle, index: number): void {
+  const trackLength = courseLength();
+  const progress = ((opponent.progress % 1) + 1) % 1;
+  const point = currentCurve.getPointAt(progress);
+  const tangent = currentCurve.getTangentAt(progress).normalize();
+  const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+  point.addScaledVector(side, (index - 1) * 3.2);
+  opponent.root.position.set(point.x, 0.04, point.z);
+  opponent.yaw = Math.atan2(tangent.x, tangent.z);
+  opponent.root.rotation.y = opponent.yaw;
+  opponent.speed = trackLength * 0.036;
+}
+
+function restartRace(): void {
+  startRace(lastTrackId);
+}
+
+function pauseRace(): void {
+  if (currentState !== "race") return;
+  currentState = "paused";
+  keys.clear();
+  pauseScreen.classList.remove("hidden");
+}
+
+function resumeRace(): void {
+  if (currentState !== "paused") return;
+  currentState = "race";
+  pauseScreen.classList.add("hidden");
+  keys.clear();
+}
+
+function showMenu(): void {
+  currentState = "menu";
+  keys.clear();
+  clearVehicles();
+  toast.classList.add("hidden");
+  toastTimer = 0;
+  menu.classList.remove("leaving");
+  hud.classList.add("hidden");
+  pauseScreen.classList.add("hidden");
+  finishScreen.classList.add("hidden");
+  scene.background = new THREE.Color(0x14201c);
+  scene.fog = new THREE.Fog(0x14201c, 190, 620);
+}
+
+function currentRaceProgress(): number {
+  const checkpointFraction = nextCheckpoint === 0
+    ? (totalCheckpoints - 1) / totalCheckpoints
+    : (nextCheckpoint - 1) / totalCheckpoints;
+  return Math.min(selectedTrack.laps, Math.max(0, (lap - 1) + checkpointFraction));
+}
+
+function opponentRaceProgress(opponent: Vehicle): number {
+  return Math.max(0, opponent.progress);
+}
+
+function updatePositionReadout(): void {
+  if (!player) return;
+  const progress = currentRaceProgress();
+  let position = 1;
+  for (const opponent of opponents) {
+    if (opponentRaceProgress(opponent) > progress) position += 1;
+  }
+  positionReadout.textContent = ordinal(position) + " / " + (opponents.length + 1);
+  const visibleProgress = raceStarted ? Math.min(100, (progress / selectedTrack.laps) * 100) : 0;
+  progressFill.style.width = visibleProgress + "%";
+}
+
+function finishRace(): void {
+  currentState = "finish";
+  keys.clear();
+  hud.classList.add("hidden");
+  finishScreen.classList.remove("hidden");
+  const finishPos = positionReadout.textContent.split(" / ")[0];
+  document.querySelector<HTMLElement>("#finish-position")!.textContent = finishPos;
+  document.querySelector<HTMLElement>("#finish-time")!.textContent = formatTime(raceTime);
+  document.querySelector<HTMLElement>("#finish-title")!.innerHTML = finishPos === "1ST" ? "Race<br /><em>won.</em>" : "Race<br /><em>complete.</em>";
+}
+
+function nearestPoint(position: THREE.Vector3): { distance: number; t: number; point: THREE.Vector3 } {
+  let bestDistanceSquared = Infinity;
+  let bestT = 0;
+  let bestPoint = routeSamples[0] ?? currentCurve.getPointAt(0);
+  const sampleCount = routeSamples.length;
+  for (let index = 0; index < sampleCount; index += 1) {
+    const point = routeSamples[index];
+    const dx = point.x - position.x;
+    const dz = point.z - position.z;
+    const distanceSquared = dx * dx + dz * dz;
+    if (distanceSquared < bestDistanceSquared) {
+      bestDistanceSquared = distanceSquared;
+      bestT = index / Math.max(1, sampleCount - 1);
+      bestPoint = point;
+    }
+  }
+  return { distance: Math.sqrt(bestDistanceSquared), t: bestT, point: bestPoint };
+}
+
+function resetPlayer(): void {
+  if (!player) return;
+  const nearest = nearestPoint(player.root.position);
+  const tangent = currentCurve.getTangentAt(nearest.t).normalize();
+  player.root.position.copy(nearest.point);
+  player.root.position.y = 0.04;
+  player.yaw = Math.atan2(tangent.x, tangent.z);
+  player.root.rotation.y = player.yaw;
+  player.speed = Math.max(0, player.speed * 0.28);
+  showToast("BACK ON THE LINE");
+}
+
+function updatePlayer(delta: number): void {
+  if (!player) return;
+  const throttle = keys.has("KeyW") || keys.has("ArrowUp");
+  const brake = keys.has("KeyS") || keys.has("ArrowDown");
+  const steerLeft = keys.has("KeyA") || keys.has("ArrowLeft");
+  const steerRight = keys.has("KeyD") || keys.has("ArrowRight");
+  const handbrake = keys.has("Space");
+  const steering = (steerRight ? 1 : 0) - (steerLeft ? 1 : 0);
+  const nearest = nearestPoint(player.root.position);
+  const onRoad = nearest.distance <= selectedTrack.roadWidth * 0.53;
+  const topSpeed = handbrake ? 40 : (onRoad ? 54 : 25);
+  if (throttle) player.speed = Math.min(topSpeed, player.speed + delta * (handbrake ? 18 : 24));
+  else player.speed *= Math.pow(onRoad ? 0.992 : 0.963, delta * 60);
+  if (brake) {
+    if (player.speed > 0.5) player.speed = Math.max(0, player.speed - delta * (handbrake ? 33 : 30));
+    else player.speed = Math.max(-12, player.speed - delta * 10);
+  }
+  if (!onRoad) player.speed *= Math.pow(0.986, delta * 60);
+  const speedFactor = 0.22 + Math.min(1, Math.abs(player.speed) / 35) * 0.82;
+  player.yaw += steering * delta * 1.35 * speedFactor * (player.speed < -0.3 ? -1 : 1) * (handbrake ? 1.18 : 1);
+  if (handbrake && Math.abs(player.speed) > 12 && Math.abs(steering) > 0) {
+    player.yaw += steering * delta * 0.35;
+  }
+  player.root.position.x += Math.sin(player.yaw) * player.speed * delta;
+  player.root.position.z += Math.cos(player.yaw) * player.speed * delta;
+  player.root.position.y = 0.045 + Math.sin(raceTime * 17) * Math.min(0.035, Math.abs(player.speed) * 0.0008);
+  player.root.rotation.y = player.yaw;
+  player.visual.rotation.z = THREE.MathUtils.damp(player.visual.rotation.z, -steering * Math.min(0.075, Math.abs(player.speed) * 0.0025), 8, delta);
+  player.visual.rotation.x = THREE.MathUtils.damp(player.visual.rotation.x, handbrake && Math.abs(steering) > 0 ? steering * 0.025 : 0, 5, delta);
+
+  if (!onRoad && nearest.distance > 70) resetPlayer();
+  else if (nearest.distance > selectedTrack.roadWidth * 0.53 && Math.abs(player.speed) < 2.2 && raceStarted) {
+    if (Math.random() < delta * 0.18) showToast("R — RESET TO ROAD");
+  }
+  if (keys.has("KeyR")) {
+    keys.delete("KeyR");
+    resetPlayer();
+  }
+
+  const nextT = nextCheckpoint / totalCheckpoints;
+  const nextGate = currentCurve.getPointAt(nextT);
+  if (player.root.position.distanceTo(nextGate) < 11.4) {
+    if (nextCheckpoint === 0) {
+      if (lap >= selectedTrack.laps) {
+        lap = selectedTrack.laps;
+        finishRace();
+        return;
+      }
+      lap += 1;
+      nextCheckpoint = 1;
+      showToast("LAP " + lap);
+    } else if (nextCheckpoint < totalCheckpoints - 1) {
+      nextCheckpoint += 1;
+    } else {
+      nextCheckpoint = 0;
+    }
+  }
+}
+
+function updateOpponents(delta: number): void {
+  const trackLength = courseLength();
+  opponents.forEach((opponent, index) => {
+    const variation = 0.9 + Math.sin(raceTime * 0.32 + index * 2.1) * 0.045;
+    const baseSpeed = trackLength * (0.0345 + index * 0.00065) * variation;
+    opponent.progress += (baseSpeed / trackLength) * delta;
+    const progress = ((opponent.progress % 1) + 1) % 1;
+    const point = currentCurve.getPointAt(progress);
+    const tangent = currentCurve.getTangentAt(progress).normalize();
+    const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize();
+    point.addScaledVector(side, (index - 1) * 3.2);
+    opponent.root.position.set(point.x, 0.035 + Math.sin(raceTime * 11 + index) * 0.018, point.z);
+    opponent.yaw = Math.atan2(tangent.x, tangent.z);
+    opponent.root.rotation.y = opponent.yaw;
+    opponent.visual.rotation.z = Math.sin(raceTime * 0.65 + index) * 0.018;
+  });
+}
+
+function updateCamera(delta: number): void {
+  if (!player) {
+    const radius = 315;
+    menuPreviewYaw += delta * 0.055;
+    camera.position.set(Math.sin(menuPreviewYaw) * radius, 120, Math.cos(menuPreviewYaw) * radius);
+    camera.lookAt(0, 10, 68);
+    return;
+  }
+  const forward = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
+  desiredCameraPosition.copy(player.root.position).addScaledVector(forward, -11);
+  desiredCameraPosition.y += 5.6;
+  camera.position.lerp(desiredCameraPosition, 1 - Math.exp(-delta * 3.7));
+  cameraLookTarget.copy(player.root.position).addScaledVector(forward, 4.4);
+  cameraLookTarget.y += 1.4;
+  camera.lookAt(cameraLookTarget);
+  camera.fov = THREE.MathUtils.damp(camera.fov, 62 + Math.min(7, Math.abs(player.speed) * 0.085), 2.8, delta);
+  camera.updateProjectionMatrix();
+}
+
+function updateHud(delta: number): void {
+  if (toastTimer > 0) {
+    toastTimer -= delta;
+    if (toastTimer <= 0) toast.classList.add("hidden");
+  }
+  if (!player || currentState !== "race") return;
+  if (!raceStarted) {
+    countdownElapsed += delta;
+    const value = 3 - Math.floor(countdownElapsed);
+    if (value > 0) statusLine.textContent = "RACE STARTS IN " + value;
+    else if (countdownElapsed < 3.5) statusLine.textContent = "GO!";
+    else {
+      raceStarted = true;
+      statusLine.textContent = "";
+    }
+  } else {
+    raceTime += delta;
+  }
+  speedReadout.textContent = String(Math.round(Math.abs(player.speed) * 3.6)).padStart(3, "0");
+  timeReadout.textContent = formatTime(raceTime);
+  lapReadout.textContent = "LAP " + lap + " / " + selectedTrack.laps;
+  updatePositionReadout();
+  uiTimer += delta;
+  if (uiTimer > 0.1) {
+    uiTimer = 0;
+    const targetIndex = (nextCheckpoint % totalCheckpoints) + 1;
+    statusLine.textContent = raceStarted ? "CHECKPOINT " + targetIndex + " / " + totalCheckpoints : statusLine.textContent;
+  }
+}
+
+function setSelectedTrack(id: TrackId): void {
+  document.querySelectorAll<HTMLButtonElement>(".race-card").forEach((card) => {
+    card.classList.toggle("selected", card.dataset.track === id);
+  });
+  selectedTrack = trackDefinitions[id];
+}
+
+function renderFrame(): void {
+  requestAnimationFrame(renderFrame);
+  clock.update();
+  const rawDelta = Math.min(clock.getDelta(), 1);
+  const delta = Math.min(rawDelta, 0.05);
+  averageFrame += (Math.min(rawDelta, 0.2) - averageFrame) * 0.075;
+  performanceCheckElapsed += rawDelta;
+  if (performanceCheckElapsed >= 1.5) {
+    performanceCheckElapsed = 0;
+    if (averageFrame > 1 / 48 && renderScale > 0.76) {
+      renderScale = Math.max(0.76, renderScale - 0.12);
+      renderer.setPixelRatio(renderScale);
+    } else if (averageFrame < 1 / 58 && renderScale < baseRenderScale) {
+      renderScale = Math.min(baseRenderScale, renderScale + 0.04);
+      renderer.setPixelRatio(renderScale);
+    }
+  }
+  if (currentState === "race" && player) {
+    updateHud(rawDelta);
+    if (raceStarted) {
+      let remaining = rawDelta;
+      while (remaining > 0.0001 && currentState === "race") {
+        const step = Math.min(remaining, 1 / 30);
+        updatePlayer(step);
+        if (currentState !== "race") break;
+        updateOpponents(step);
+        remaining -= step;
+      }
+    }
+  } else if (currentState === "menu") {
+    const previewTarget = new THREE.Vector3(0, 16, 55);
+    camera.position.x = THREE.MathUtils.damp(camera.position.x, 230 * Math.sin(menuPreviewYaw), 0.5, delta);
+    camera.position.y = THREE.MathUtils.damp(camera.position.y, 90, 0.5, delta);
+    camera.position.z = THREE.MathUtils.damp(camera.position.z, 260 * Math.cos(menuPreviewYaw), 0.5, delta);
+    camera.lookAt(previewTarget);
+  } else if (currentState === "paused" && player) {
+    updateCamera(delta);
+  }
+  updateCamera(delta);
+  renderer.render(scene, camera);
+}
+
+function handleResize(): void {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(renderScale);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+}
+
+document.querySelectorAll<HTMLButtonElement>(".race-card").forEach((card) => {
+  card.addEventListener("click", () => setSelectedTrack(card.dataset.track as TrackId));
+});
+startButton.addEventListener("click", () => {
+  if (!startButton.disabled) startRace(selectedTrack.id);
+});
+document.querySelector<HTMLButtonElement>("#pause-button")!.addEventListener("click", pauseRace);
+document.querySelector<HTMLButtonElement>("#resume-button")!.addEventListener("click", resumeRace);
+document.querySelector<HTMLButtonElement>("#restart-button")!.addEventListener("click", restartRace);
+document.querySelector<HTMLButtonElement>("#menu-button")!.addEventListener("click", showMenu);
+document.querySelector<HTMLButtonElement>("#again-button")!.addEventListener("click", restartRace);
+document.querySelector<HTMLButtonElement>("#change-race-button")!.addEventListener("click", showMenu);
+qualitySelect.addEventListener("change", () => setQuality(qualitySelect.value));
+pauseQualitySelect.addEventListener("change", () => setQuality(pauseQualitySelect.value));
+window.addEventListener("resize", handleResize);
+window.addEventListener("keydown", (event) => {
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code)) event.preventDefault();
+  if (event.code === "Escape") {
+    if (currentState === "race") pauseRace();
+    else if (currentState === "paused") resumeRace();
+    return;
+  }
+  if (currentState === "race") keys.add(event.code);
+});
+window.addEventListener("keyup", (event) => keys.delete(event.code));
+window.addEventListener("blur", () => keys.clear());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && currentState === "race") pauseRace();
+});
+
+setQuality("balanced");
+buildWorld(trackDefinitions.city);
+loadPlayerModel();
+void loadCountryTreeModel();
+requestAnimationFrame(() => {
+  loading.classList.add("done");
+  renderFrame();
+});
