@@ -585,7 +585,7 @@ export class OpenWorldView {
           break;
         }
         case "cityBlock": {
-          if (data.detail === "high" && this.cityBuildingModel) {
+          if (this.cityBuildingModel) {
             detailedCityBlocks.push(p);
             break;
           }
@@ -736,10 +736,8 @@ export class OpenWorldView {
   private removeTile(group: THREE.Group): void {
     group.removeFromParent();
     group.traverse(o => {
-      if (o instanceof THREE.InstancedMesh) {
-        o.dispose();
-        if (o.userData.cityAssetGeometry) o.geometry.dispose();
-      }
+      if (o.userData.sharedCityAsset) return;
+      if (o instanceof THREE.InstancedMesh) o.dispose();
       else if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
   }

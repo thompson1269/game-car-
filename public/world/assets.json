@@ -18,7 +18,7 @@
       "creator": "Not listed in the supplied archive",
       "source": "User-supplied building.zip",
       "license": "Not included in the supplied archive",
-      "detailLevels": ["procedural distant fallback", "instanced source model nearby"],
+      "detailLevels": ["procedural fallback when the model cannot load", "instanced source model at every tile detail level"],
       "modifications": "Instanced city block; Meshopt geometry compression, a requested 72% simplification target, and textures capped at 2048px in WebP."
     },
     {

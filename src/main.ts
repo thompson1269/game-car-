@@ -1508,7 +1508,7 @@ async function buildMenuWorld(): Promise<void> {
     }
   }
   if (menuWorldPreview || !carsReady || raceStarting || roamStarting) return;
-  clearWorld();
+  clearWorld(false, true);
   countryEnvironmentMap ??= createEnvironmentMap("country");
   scene.environment = countryEnvironmentMap;
   scene.environmentIntensity = 1.05 * getGraphics().ambient;

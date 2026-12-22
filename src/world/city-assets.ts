@@ -8,8 +8,6 @@ export interface NightCityAsset {
   root: THREE.Object3D;
 }
 
-const up = new THREE.Vector3(0, 1, 0);
-
 interface OptimizedAssetManifest {
   files?: Array<{ file?: string; format?: string }>;
 }
@@ -86,33 +84,24 @@ export function addCityBuildingInstances(
   const size = bounds.getSize(new THREE.Vector3());
   if (bounds.isEmpty() || size.x < 0.01 || size.y < 0.01 || size.z < 0.01) return;
   const center = bounds.getCenter(new THREE.Vector3());
-  const base = new THREE.Matrix4().makeTranslation(-center.x, -bounds.min.y, -center.z);
+  for (const placement of placements) {
+    const wrapper = new THREE.Group();
+    wrapper.name = "supplied-city-block";
+    wrapper.position.set(placement.x, placement.y, placement.z);
+    wrapper.rotation.set(0, placement.yaw, 0);
+    wrapper.scale.set(placement.sx / size.x, placement.sy / size.y, placement.sz / size.z);
 
-  template.traverse((source) => {
-    if (!(source instanceof THREE.Mesh)) return;
-    const geometry = source.geometry.clone().applyMatrix4(source.matrixWorld);
-    const instances = new THREE.InstancedMesh(geometry, source.material, placements.length);
-    const scale = new THREE.Vector3();
-    const position = new THREE.Vector3();
-    const rotation = new THREE.Quaternion();
-    const matrix = new THREE.Matrix4();
-    for (let i = 0; i < placements.length; i++) {
-      const placement = placements[i];
-      scale.set(placement.sx / size.x, placement.sy / size.y, placement.sz / size.z);
-      position.set(placement.x, placement.y, placement.z);
-      rotation.setFromAxisAngle(up, placement.yaw);
-      matrix.compose(position, rotation, scale).multiply(base);
-      instances.setMatrixAt(i, matrix);
-    }
-    instances.instanceMatrix.needsUpdate = true;
-    instances.castShadow = castShadow;
-    instances.receiveShadow = true;
-    instances.userData.worldShadow = true;
-    instances.userData.cityAssetGeometry = true;
-    instances.userData.sharedCityMaterial = true;
-    instances.computeBoundingSphere();
-    group.add(instances);
-  });
+    const model = template.clone(true);
+    model.position.set(-center.x, -bounds.min.y, -center.z);
+    model.traverse((object) => {
+      if (!(object instanceof THREE.Mesh || object instanceof THREE.InstancedMesh)) return;
+      object.castShadow = castShadow;
+      object.receiveShadow = true;
+      object.userData.sharedCityAsset = true;
+    });
+    wrapper.add(model);
+    group.add(wrapper);
+  }
 }
 
 export function addNightCitySetPieces(
