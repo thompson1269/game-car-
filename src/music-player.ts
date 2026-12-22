@@ -43,6 +43,7 @@ export class MusicPlayer {
   private readonly scores: Record<MusicTrack, MusicScore> = {
     city: createMusicScore("city"),
     backroads: createMusicScore("backroads"),
+    moonrise: createMusicScore("moonrise"),
   };
   private readonly voices = new Set<Voice>();
   private track: MusicTrack | null = null;
