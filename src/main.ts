@@ -19,7 +19,7 @@ import { publishUi } from "./ui/state";
 async function boot(): Promise<void> {
 mountUi();
 
-type TrackId = "city" | "backroads";
+type TrackId = "city" | "backroads" | "moonrise";
 type ScreenState = "menu" | "race" | "paused" | "finish" | "map";
 type Quality = "balanced" | "performance";
 
@@ -107,6 +107,38 @@ const trackDefinitions: Record<TrackId, TrackDefinition> = {
     laps: 3,
     sky: 0x8ebde0,
     fog: 0xb5cbd2,
+  },
+  moonrise: {
+    id: "moonrise",
+    name: "Moonrise Valley",
+    shortName: "MOONRISE VALLEY",
+    kind: "country",
+    points: [
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(45, 0, 85),
+      new THREE.Vector3(112, 0, 145),
+      new THREE.Vector3(195, 0, 162),
+      new THREE.Vector3(248, 0, 118),
+      new THREE.Vector3(265, 0, 35),
+      new THREE.Vector3(238, 0, -52),
+      new THREE.Vector3(165, 0, -98),
+      new THREE.Vector3(78, 0, -125),
+      new THREE.Vector3(-15, 0, -142),
+      new THREE.Vector3(-108, 0, -128),
+      new THREE.Vector3(-182, 0, -82),
+      new THREE.Vector3(-228, 0, -15),
+      new THREE.Vector3(-238, 0, 68),
+      new THREE.Vector3(-195, 0, 138),
+      new THREE.Vector3(-118, 0, 175),
+      new THREE.Vector3(-32, 0, 182),
+      new THREE.Vector3(42, 0, 155),
+      new THREE.Vector3(85, 0, 92),
+      new THREE.Vector3(52, 0, 28),
+    ],
+    roadWidth: 15,
+    laps: 2,
+    sky: 0xffa8c5,
+    fog: 0xffb5d8,
   },
 };
 
@@ -226,6 +258,7 @@ let activeNatureRoot: THREE.Group | null = null;
 let activeNaturePlacements: NaturePlacement[] = [];
 let cityEnvironmentMap: THREE.CanvasTexture | null = null;
 let countryEnvironmentMap: THREE.CanvasTexture | null = null;
+let moonriseEnvironmentMap: THREE.CanvasTexture | null = null;
 
 const courseLength = () => currentCurve.getLength();
 
@@ -282,12 +315,20 @@ function createAsphaltTexture(): THREE.CanvasTexture {
   });
 }
 
-function createGrassTexture(): THREE.CanvasTexture {
+function createGrassTexture(trackId?: TrackId): THREE.CanvasTexture {
   const texture = makeCanvasTexture((ctx, width, height) => {
     const base = ctx.createLinearGradient(0, 0, width, height);
-    base.addColorStop(0, "#428346");
-    base.addColorStop(0.52, "#367d43");
-    base.addColorStop(1, "#4b914d");
+
+    if (trackId === "moonrise") {
+      // Pink-tinted grass for sunset
+      base.addColorStop(0, "#7a5b6d");
+      base.addColorStop(0.52, "#6d5563");
+      base.addColorStop(1, "#856374");
+    } else {
+      base.addColorStop(0, "#428346");
+      base.addColorStop(0.52, "#367d43");
+      base.addColorStop(1, "#4b914d");
+    }
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, width, height);
 
@@ -297,13 +338,21 @@ function createGrassTexture(): THREE.CanvasTexture {
       const x = random() * width;
       const y = random() * height;
       const patch = ctx.createRadialGradient(x, y, 0, x, y, radius);
-      patch.addColorStop(0, random() > 0.5 ? "rgba(26,75,36,.33)" : "rgba(140,167,66,.20)");
-      patch.addColorStop(1, "rgba(42,101,51,0)");
+      if (trackId === "moonrise") {
+        patch.addColorStop(0, random() > 0.5 ? "rgba(85,45,66,.33)" : "rgba(145,95,115,.20)");
+        patch.addColorStop(1, "rgba(92,55,75,0)");
+      } else {
+        patch.addColorStop(0, random() > 0.5 ? "rgba(26,75,36,.33)" : "rgba(140,167,66,.20)");
+        patch.addColorStop(1, "rgba(42,101,51,0)");
+      }
       ctx.fillStyle = patch;
       ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     }
 
-    const grainColors = ["#1f5b32", "#276838", "#44864a", "#608b43", "#b0a24d"];
+    const grainColors = trackId === "moonrise"
+      ? ["#5b3a4d", "#6d4558", "#7a5265", "#8a6273", "#9a7585"]
+      : ["#1f5b32", "#276838", "#44864a", "#608b43", "#b0a24d"];
+
     for (let index = 0; index < 3300; index += 1) {
       ctx.globalAlpha = 0.14 + random() * 0.34;
       ctx.fillStyle = grainColors[Math.floor(random() * grainColors.length)];
@@ -702,11 +751,13 @@ function createNaturePlacement(assetName: string, position: THREE.Vector3, yaw: 
 }
 
 function addNatureScatter(group: THREE.Group, curve: THREE.CatmullRomCurve3, kind: "city" | "country"): void {
-  const random = seededRandom(kind === "city" ? 88123 : 71839);
+  const random = seededRandom(kind === "city" ? 88123 : selectedTrack.id === "moonrise" ? 95827 : 71839);
   const placements: NaturePlacement[] = [];
-  const treeCount = kind === "city" ? 58 : 156;
-  const grassCount = kind === "city" ? 1500 : 2600;
-  const shrubCount = kind === "city" ? 36 : 54;
+
+  const isMoonrise = selectedTrack.id === "moonrise";
+  const treeCount = kind === "city" ? 58 : isMoonrise ? 320 : 156;
+  const grassCount = kind === "city" ? 1500 : isMoonrise ? 4800 : 2600;
+  const shrubCount = kind === "city" ? 36 : isMoonrise ? 125 : 54;
   const clearance = selectedTrack.roadWidth / 2 + 1.8;
 
   const placeFamily = (count: number, names: string[], offsetMin: number, offsetMax: number, scaleMin: number, scaleMax: number) => {
@@ -733,10 +784,17 @@ function addNatureScatter(group: THREE.Group, curve: THREE.CatmullRomCurve3, kin
     }
   };
 
-  if (kind === "city") placeFamily(treeCount, natureTreeNames, 24, 56, 0.56, 0.92);
-  else placeFamily(treeCount, natureTreeNames, 39, 151, 0.7, 1.26);
-  placeFamily(grassCount, natureGrassNames, kind === "city" ? 10.5 : 9, kind === "city" ? 30 : 58, 0.74, 1.5);
-  placeFamily(shrubCount, natureShrubNames, kind === "city" ? 14 : 16, kind === "city" ? 35 : 48, 0.72, 1.25);
+  if (kind === "city") {
+    placeFamily(treeCount, natureTreeNames, 24, 56, 0.56, 0.92);
+  } else if (isMoonrise) {
+    // Dense nature for moonrise - trees closer and further out
+    placeFamily(treeCount, natureTreeNames, 28, 185, 0.65, 1.35);
+  } else {
+    placeFamily(treeCount, natureTreeNames, 39, 151, 0.7, 1.26);
+  }
+
+  placeFamily(grassCount, natureGrassNames, kind === "city" ? 10.5 : isMoonrise ? 8.5 : 9, kind === "city" ? 30 : isMoonrise ? 85 : 58, 0.74, 1.5);
+  placeFamily(shrubCount, natureShrubNames, kind === "city" ? 14 : isMoonrise ? 12 : 16, kind === "city" ? 35 : isMoonrise ? 68 : 48, 0.72, 1.25);
 
   activeNatureRoot = new THREE.Group();
   activeNatureRoot.name = kind + "-nature-pack-scatter";
@@ -850,7 +908,7 @@ function addCountryEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3
     signContext.strokeRect(5, 5, 246, 118);
     signContext.fillStyle = "#edf1df";
     signContext.font = "bold 29px Arial";
-    signContext.fillText("PINE RIDGE", 22, 57);
+    signContext.fillText(selectedTrack.id === "moonrise" ? "MOONRISE VALLEY" : "PINE RIDGE", 22, 57);
     signContext.font = "17px monospace";
     signContext.fillStyle = "#d4f466";
     signContext.fillText("NEXT CHECKPOINT  →", 22, 93);
@@ -870,19 +928,29 @@ function addCountryEnvironment(group: THREE.Group, curve: THREE.CatmullRomCurve3
   }
 }
 
-function createEnvironmentMap(kind: "city" | "country"): THREE.CanvasTexture {
+function createEnvironmentMap(kind: "city" | "country", trackId?: TrackId): THREE.CanvasTexture {
   const canvasElement = document.createElement("canvas");
   canvasElement.width = 512;
   canvasElement.height = 256;
   const context = canvasElement.getContext("2d");
   if (!context) throw new Error("Canvas 2D context unavailable");
   const gradient = context.createLinearGradient(0, 0, 0, canvasElement.height);
+
   if (kind === "city") {
     gradient.addColorStop(0, "#07101e");
     gradient.addColorStop(0.38, "#101f3d");
     gradient.addColorStop(0.57, "#254565");
     gradient.addColorStop(0.7, "#121d35");
     gradient.addColorStop(1, "#050b15");
+  } else if (trackId === "moonrise") {
+    // Pink sunset gradient for Moonrise Valley
+    gradient.addColorStop(0, "#ff9ec9");
+    gradient.addColorStop(0.25, "#ffc4d6");
+    gradient.addColorStop(0.42, "#ffd4b8");
+    gradient.addColorStop(0.58, "#ffb88f");
+    gradient.addColorStop(0.72, "#ff8fa3");
+    gradient.addColorStop(0.85, "#b87aa8");
+    gradient.addColorStop(1, "#6b4968");
   } else {
     gradient.addColorStop(0, "#4d7e9a");
     gradient.addColorStop(0.42, "#a9c6cb");
@@ -893,17 +961,26 @@ function createEnvironmentMap(kind: "city" | "country"): THREE.CanvasTexture {
   context.fillStyle = gradient;
   context.fillRect(0, 0, canvasElement.width, canvasElement.height);
 
-  const random = seededRandom(kind === "city" ? 516 : 929);
+  const random = seededRandom(kind === "city" ? 516 : trackId === "moonrise" ? 1234 : 929);
+
+  // Add clouds
   for (let index = 0; index < 32; index += 1) {
     const x = random() * canvasElement.width;
     const y = 36 + random() * 90;
     const radius = 18 + random() * 52;
     const cloud = context.createRadialGradient(x, y, 0, x, y, radius);
-    cloud.addColorStop(0, kind === "city" ? "rgba(97,194,255,.14)" : "rgba(255,255,240,.2)");
+    if (kind === "city") {
+      cloud.addColorStop(0, "rgba(97,194,255,.14)");
+    } else if (trackId === "moonrise") {
+      cloud.addColorStop(0, "rgba(255,200,220,.25)");
+    } else {
+      cloud.addColorStop(0, "rgba(255,255,240,.2)");
+    }
     cloud.addColorStop(1, "rgba(255,255,255,0)");
     context.fillStyle = cloud;
     context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
   }
+
   if (kind === "city") {
     for (let index = 0; index < 70; index += 1) {
       context.globalAlpha = 0.18 + random() * 0.28;
@@ -929,30 +1006,45 @@ function addWorldLights(track: TrackDefinition): void {
     scene.environment = cityEnvironmentMap;
     scene.environmentIntensity = 1.8;
     renderer.toneMappingExposure = 1.32;
+  } else if (track.id === "moonrise") {
+    moonriseEnvironmentMap ??= createEnvironmentMap("country", "moonrise");
+    scene.environment = moonriseEnvironmentMap;
+    scene.environmentIntensity = 1.4;
+    renderer.toneMappingExposure = 1.55;
   } else {
     countryEnvironmentMap ??= createEnvironmentMap("country");
     scene.environment = countryEnvironmentMap;
     scene.environmentIntensity = 0.96;
     renderer.toneMappingExposure = 1.28;
   }
+
   scene.background = new THREE.Color(track.sky);
-  scene.fog = new THREE.Fog(track.fog, track.kind === "city" ? 210 : 330, track.kind === "city" ? 620 : 980);
+  scene.fog = new THREE.Fog(track.fog, track.kind === "city" ? 210 : track.id === "moonrise" ? 280 : 330, track.kind === "city" ? 620 : track.id === "moonrise" ? 850 : 980);
+
   const hemisphere = new THREE.HemisphereLight(
-    track.kind === "city" ? 0x5177b0 : 0xc7e7ff,
-    track.kind === "city" ? 0x101321 : 0x3e5738,
-    track.kind === "city" ? 1.45 : 1.75,
+    track.kind === "city" ? 0x5177b0 : track.id === "moonrise" ? 0xffc4e8 : 0xc7e7ff,
+    track.kind === "city" ? 0x101321 : track.id === "moonrise" ? 0x6b4968 : 0x3e5738,
+    track.kind === "city" ? 1.45 : track.id === "moonrise" ? 1.95 : 1.75,
   );
   hemisphere.name = "environment-hemisphere";
   scene.add(hemisphere);
+
   const sun = new THREE.DirectionalLight(
-    track.kind === "city" ? 0x829fdf : 0xfff0d6,
-    track.kind === "city" ? 1.35 : 3.0,
+    track.kind === "city" ? 0x829fdf : track.id === "moonrise" ? 0xffb8a3 : 0xfff0d6,
+    track.kind === "city" ? 1.35 : track.id === "moonrise" ? 2.8 : 3.0,
   );
   sun.name = "environment-sun";
-  sun.position.set(-85, 125, 56);
+
+  if (track.id === "moonrise") {
+    // Position sun for sunset effect (low on horizon)
+    sun.position.set(-195, 48, -125);
+  } else {
+    sun.position.set(-85, 125, 56);
+  }
+
   sun.castShadow = quality === "balanced";
   const shadowSize = quality === "balanced" ? 2048 : 1024;
-  const shadowSpan = track.kind === "city" ? 205 : 260;
+  const shadowSpan = track.kind === "city" ? 205 : track.id === "moonrise" ? 320 : 260;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   sun.shadow.camera.left = -shadowSpan;
   sun.shadow.camera.right = shadowSpan;
@@ -963,6 +1055,7 @@ function addWorldLights(track: TrackDefinition): void {
   sun.shadow.radius = 4;
   sun.shadow.camera.updateProjectionMatrix();
   scene.add(sun);
+
   if (track.kind === "city") {
     const fill = new THREE.DirectionalLight(0x5b82da, 1.9);
     fill.name = "environment-city-fill";
@@ -982,6 +1075,17 @@ function addWorldLights(track: TrackDefinition): void {
       neon.castShadow = false;
       scene.add(neon);
     }
+  } else if (track.id === "moonrise") {
+    // Add pink/purple ambient fill lights for sunset atmosphere
+    const pinkFill = new THREE.DirectionalLight(0xffa3c9, 1.2);
+    pinkFill.name = "environment-moonrise-fill";
+    pinkFill.position.set(85, 65, 95);
+    scene.add(pinkFill);
+
+    const purpleFill = new THREE.DirectionalLight(0xc89fff, 0.65);
+    purpleFill.name = "environment-moonrise-purple";
+    purpleFill.position.set(-45, 42, -85);
+    scene.add(purpleFill);
   } else {
     const skyFill = new THREE.DirectionalLight(0x9dc9ff, 0.42);
     skyFill.name = "environment-country-fill";
@@ -1025,7 +1129,7 @@ function buildWorld(track: TrackDefinition): void {
   currentCurve = createTrackCurve(track);
   routeSamples = currentCurve.getSpacedPoints(128);
   const groundMaterial = track.kind === "country"
-    ? new THREE.MeshStandardMaterial({ map: createGrassTexture(), roughness: 0.98, metalness: 0 })
+    ? new THREE.MeshStandardMaterial({ map: createGrassTexture(track.id), roughness: 0.98, metalness: 0 })
     : new THREE.MeshStandardMaterial({ color: 0x303a3a, roughness: 0.96, metalness: 0 });
   currentWorldGround = new THREE.Mesh(
     new THREE.PlaneGeometry(1500, 1500),
@@ -1056,7 +1160,7 @@ function buildWorld(track: TrackDefinition): void {
   else addCountryEnvironment(world, currentCurve);
   addWorldLights(track);
 
-  worldRadius = track.kind === "city" ? 480 : 760;
+  worldRadius = track.kind === "city" ? 480 : track.id === "moonrise" ? 920 : 760;
   const spawn = currentCurve.getPointAt(0.02);
   const tangent = currentCurve.getTangentAt(0.02).normalize();
   const initialYaw = Math.atan2(tangent.x, tangent.z);

@@ -92,7 +92,7 @@ button { color: inherit; }
 .roam-card small { color: rgba(245,247,240,.7); font: 9px var(--mono); margin-top: 6px; }
 .roam-card b { color: var(--lime); font-size: 22px; }
 .model-credit a { color: inherit; text-decoration-color: rgba(239,241,235,.35); }
-.race-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.race-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .race-card {
   position: relative;
   min-height: 134px;

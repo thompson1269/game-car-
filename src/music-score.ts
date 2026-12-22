@@ -1,4 +1,4 @@
-export type MusicTrack = "city" | "backroads";
+export type MusicTrack = "city" | "backroads" | "moonrise";
 export type Instrument = "piano" | "guitar";
 
 export interface MusicEvent {
@@ -71,6 +71,19 @@ const themes: Record<MusicTrack, { bpm: number; progression: ChordName[]; melody
       "E4 G4 B4", "A4 G4 D4", "C#4 E4 F#4", "E4 D4",
     ],
   },
+  moonrise: {
+    bpm: 68,
+    progression: [
+      "Dmaj7", "Bm7", "Gmaj7", "Aadd9", "Em7", "Fsm7", "Gmaj7", "Aadd9",
+      "Dmaj7", "Bm7", "Gmaj7", "Aadd9", "Em7", "Fsm7", "Asus4", "Dadd9",
+    ],
+    melody: [
+      "D4 F#4 A4", "F#4 D4 B3", "G4 B4 D4", "E4 A4 C#4",
+      "G4 E4 D4", "F#4 A4 C#4", "B4 D4 G4", "A4 E4 C#4",
+      "F#4 A4 D4", "D4 B3 F#4", "G4 D4 B4", "C#4 E4 A4",
+      "E4 G4 B4", "A4 C#4 F#4", "E4 D4 A4", "F#4 D4",
+    ],
+  },
 };
 
 // Each bar is composed in beats so the player can resume and loop without drift.
@@ -95,6 +108,19 @@ export function createMusicScore(track: MusicTrack): MusicScore {
         add(start + times[i], "guitar", current.tones[tone], 0.78, 0.29 - (i % 2) * 0.035, -0.35);
       });
       melody.forEach((note, i) => add(start + melodyTimes[i], "piano", note, i === 2 ? 1.05 : 1.3, 0.63 - (bar % 4 === 3 ? 0.06 : 0), 0.14));
+    } else if (track === "moonrise") {
+      // Moonrise: softer, dreamy atmosphere with piano lead
+      add(start, "guitar", current.bass, 1.8, 0.38, -0.25);
+      add(start + 2.1, "guitar", current.bass, 1.3, 0.28, -0.25);
+      [1, 2, 3].forEach((tone, i) => {
+        add(start + [0.65, 2.55, 3.45][i], "guitar", current.tones[tone], 0.72, 0.21, -0.25);
+      });
+      melody.forEach((note, i) => add(start + melodyTimes[i], "piano", note, i === 2 ? 1.15 : 1.4, 0.68, 0.18));
+      [0.2, 2.3].forEach((time, i) => {
+        const pianoRange = (note: number) => note < 50 ? note + 12 : note;
+        add(start + time, "piano", pianoRange(current.tones[i === 0 ? 1 : 0]), 1.5, 0.26, 0.38);
+        add(start + time + 0.03, "piano", pianoRange(current.tones[i === 0 ? 3 : 2]), 1.45, 0.22, 0.38);
+      });
     } else {
       add(start, "guitar", current.bass, 1.7, 0.52, -0.2);
       add(start + 2, "guitar", current.bass, 1.4, 0.37, -0.2);

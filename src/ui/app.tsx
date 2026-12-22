@@ -51,7 +51,8 @@ function Menu() {
       <div className="section-label race-section-label"><span>03</span> SELECT YOUR RACE</div>
       <div className="race-options">
         {([["city", "01 / CIRCUIT", "Night District", "A fast city loop, lit after dark.", "URBAN"],
-          ["backroads", "02 / CIRCUIT", "Pine Ridge", "A winding run through the hills.", "COUNTRY"]] as const).map(([id, index, title, copy, category]) =>
+          ["backroads", "02 / CIRCUIT", "Pine Ridge", "A winding run through the hills.", "COUNTRY"],
+          ["moonrise", "03 / CIRCUIT", "Moonrise Valley", "A forest circuit at sunset.", "SUNSET"]] as const).map(([id, index, title, copy, category]) =>
           <button key={id} className={"race-card" + (ui.track === id ? " selected" : "")} data-track={id} type="button">
             <span className="race-card-index">{index}</span><span className="race-card-title">{title}</span>
             <span className="race-card-copy">{copy}</span><span className="race-card-bottom"><span>{category}</span><b>↗</b></span>

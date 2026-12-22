@@ -1,12 +1,12 @@
 # APEX / DRIVE
 
-A desktop browser arcade racer with a Japanese-inspired open world, two circuits and selectable Toyota GR GT and Honda Civic cars.
+A desktop browser arcade racer with a Japanese-inspired open world, three circuits and selectable Toyota GR GT and Honda Civic cars.
 
 ## Run it
 
 Run npm install, then npm run dev. Open the local URL printed by Vite. The game tries WebGPU and falls back to WebGL 2. Use ?renderer=webgl to test WebGL 2 or ?renderer=legacy for the original WebGL renderer.
 
-Choose **Japan Free Roam** to drive through Hoshikawa City, Mizuno Farmlands, Shiosai Coast and Kitsune Mountain Pass. Press **M** for the map, then click a road to set a GPS destination. The map also offers weather controls. The two original races remain available.
+Choose **Japan Free Roam** to drive through Hoshikawa City, Mizuno Farmlands, Shiosai Coast and Kitsune Mountain Pass. Press **M** for the map, then click a road to set a GPS destination. The map also offers weather controls. Night District, Pine Ridge and Moonrise Valley are available as separate races.
 
 ## Controls
 
@@ -21,7 +21,7 @@ Choose **Japan Free Roam** to drive through Hoshikawa City, Mizuno Farmlands, Sh
 - Drag the view to orbit and use the mouse wheel to change camera distance in free roam
 - A standard gamepad supports triggers, the left stick, shoulder shifts, handbrake and pause
 
-Choose Night District for the city circuit or Pine Ridge for the backroads. Each race is three laps against three computer cars. The graphics menu offers Balanced and Performance settings.
+Night District and Pine Ridge are three laps. Moonrise Valley is a two-lap sunset circuit. Each race has three computer cars. The graphics menu offers Balanced and Performance settings.
 
 Choose your car in the main menu. The GR GT retains its 450 km/h top speed and seven gears. The Civic has a 225 km/h top speed, half the acceleration and six gears. The grid contains two GR GTs and one Civic. Your car selection is saved in the browser.
 
@@ -33,7 +33,7 @@ To apply an edited world, replace src/world/japan.json with the downloaded JSON,
 
 Run `npm test` to check the car profiles and manual shifting.
 
-The races play two original instrumental themes. Night District features piano and guitar, while Pine Ridge features fingerpicked guitar and piano. Music starts with the race, pauses with the game, and can be muted or adjusted in the menu and pause screen. Music settings are saved separately from engine sound.
+The races play original instrumental themes. Night District features piano and guitar, Pine Ridge features fingerpicked guitar and piano, and Moonrise Valley has a slower piano-led theme. Music starts with the race, pauses with the game, and can be muted or adjusted in the menu and pause screen. Music settings are saved separately from engine sound.
 
 The instrument recordings are from [Meta Open Sound](https://github.com/facebookincubator/Meta-open-sound). The piano and nylon guitar samples are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The license is included in `public/audio/CC0-LICENSE.txt`.
 

@@ -5,7 +5,7 @@ export interface UiState {
   screen: "menu" | "race" | "paused" | "finish" | "map";
   freeRoam: boolean;
   car: CarId;
-  track: "city" | "backroads";
+  track: "city" | "backroads" | "moonrise";
   ready: boolean;
   civicAvailable: boolean;
   carStatus: string;
