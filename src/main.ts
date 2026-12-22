@@ -1365,17 +1365,24 @@ function updatePlayer(delta: number): void {
   const handbrake = keys.has("Space");
   const steering = (steerRight ? 1 : 0) - (steerLeft ? 1 : 0);
   const nearest = nearestPoint(player.root.position);
-  const onRoad = nearest.distance <= selectedTrack.roadWidth * 0.53;
-  const topSpeed = handbrake ? 40 : (onRoad ? 54 : 25);
-  if (throttle) player.speed = Math.min(topSpeed, player.speed + delta * (handbrake ? 18 : 24));
-  else player.speed *= Math.pow(onRoad ? 0.992 : 0.963, delta * 60);
+  const onRoad = nearest.distance <= selectedTrack.roadWidth / 2 + 1.25;
+  const topSpeed = handbrake ? 40 : (onRoad ? 84 : 58);
+  if (throttle) player.speed = Math.min(topSpeed, player.speed + delta * (handbrake ? 18 : 36));
+  else player.speed *= Math.pow(onRoad ? 0.9992 : 0.997, delta * 60);
   if (brake) {
     if (player.speed > 0.5) player.speed = Math.max(0, player.speed - delta * (handbrake ? 33 : 30));
     else player.speed = Math.max(-12, player.speed - delta * 10);
   }
-  if (!onRoad) player.speed *= Math.pow(0.986, delta * 60);
   const speedFactor = 0.22 + Math.min(1, Math.abs(player.speed) / 35) * 0.82;
-  player.yaw += steering * delta * 1.35 * speedFactor * (player.speed < -0.3 ? -1 : 1) * (handbrake ? 1.18 : 1);
+  const steeringSpeedScale = 1 - Math.min(1, Math.abs(player.speed) / 84) * 0.55;
+  const lookAheadDistance = 8 + Math.min(12, Math.abs(player.speed) * 0.14);
+  const lookAheadT = (nearest.t + lookAheadDistance / courseLength()) % 1;
+  const lookAheadPoint = currentCurve.getPointAt(lookAheadT);
+  const roadHeading = Math.atan2(lookAheadPoint.x - player.root.position.x, lookAheadPoint.z - player.root.position.z);
+  const headingError = Math.atan2(Math.sin(roadHeading - player.yaw), Math.cos(roadHeading - player.yaw));
+  const assistRate = handbrake ? 0.4 : steering === 0 ? 5.4 : 2.1;
+  player.yaw += headingError * Math.min(1, assistRate * delta);
+  player.yaw += steering * delta * 1.55 * speedFactor * steeringSpeedScale * (player.speed < -0.3 ? -1 : 1) * (handbrake ? 1.18 : 1);
   if (handbrake && Math.abs(player.speed) > 12 && Math.abs(steering) > 0) {
     player.yaw += steering * delta * 0.35;
   }
