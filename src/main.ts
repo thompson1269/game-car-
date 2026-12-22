@@ -1346,8 +1346,8 @@ function updatePlayer(delta: number): void {
     else player.speed = Math.max(-12, player.speed - delta * 10);
   }
   const speedFactor = 0.22 + Math.min(1, Math.abs(player.speed) / 35) * 0.82;
-  const steeringSpeedScale = 1 - Math.min(1, Math.abs(player.speed) / 84) * 0.55;
-  player.yaw += steering * delta * 1.55 * speedFactor * steeringSpeedScale * (player.speed < -0.3 ? -1 : 1) * (handbrake ? 1.18 : 1);
+  const steeringSpeedScale = 1 - Math.min(1, Math.abs(player.speed) / 125) * 0.38;
+  player.yaw += steering * delta * 1.9 * speedFactor * steeringSpeedScale * (player.speed < -0.3 ? -1 : 1) * (handbrake ? 1.18 : 1);
   if (handbrake && Math.abs(player.speed) > 12 && Math.abs(steering) > 0) {
     player.yaw += steering * delta * 0.35;
   }
